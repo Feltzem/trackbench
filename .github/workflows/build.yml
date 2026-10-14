@@ -65,7 +65,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          name: TrackBench ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
           files: ${{ matrix.paths }}
 
   powerbi:
@@ -82,15 +84,19 @@ jobs:
       - name: Install pbiviz tools
         run: npm install --no-audit --no-fund
       - name: Package visual
-        run: npm run package
+        run: |
+          npm run package
+          cp dist/*.pbiviz "dist/TrackBench-PowerBI-${GITHUB_REF_NAME//\//-}.pbiviz"
       - uses: actions/upload-artifact@v4
         with:
           name: TrackBench-PowerBI
-          path: powerbi/dist/*.pbiviz
+          path: powerbi/dist/TrackBench-PowerBI-*.pbiviz
           if-no-files-found: error
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
-          files: powerbi/dist/*.pbiviz
+          name: TrackBench ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          files: powerbi/dist/TrackBench-PowerBI-*.pbiviz

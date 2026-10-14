@@ -2,6 +2,19 @@
 
 Desktop app for traffic surveys recorded with DataFromSky (DFS). It opens the trajectory CSV that DFS Viewer exports. You draw gates and regions over the camera frame and get counts, peak hours, origin–destination, speeds, waiting times and near-miss screening. Native builds run on macOS and Windows. A Power BI custom visual built from the same code lives in [`powerbi/`](powerbi/README.md).
 
+## Download
+
+Get the latest build from [Releases](https://github.com/Feltzem/trackbench/releases/latest):
+
+| File | For |
+|---|---|
+| `TrackBench_<ver>_universal.dmg` | macOS (Apple Silicon and Intel) |
+| `TrackBench_<ver>_x64-setup.exe` | Windows installer |
+| `TrackBench_<ver>_x64_en-US.msi` | Windows installer for managed deployment |
+| `TrackBench-PowerBI-v<ver>.pbiviz` | Power BI custom visual |
+
+To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`. CI builds all four files and attaches them.
+
 ## Quick start
 
 | Step | macOS | Windows |
