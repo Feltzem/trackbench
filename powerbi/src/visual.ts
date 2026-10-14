@@ -124,11 +124,13 @@ export class Visual implements IVisual {
     private filterTarget: { table: string; column: string } | null = null;
     private rawIds = new Map<string, any>();
     private banner: HTMLElement;
+    private events: any = null;
 
     constructor(options: VisualConstructorOptions) {
         this.host = options.host;
         this.root = options.element;
         this.selectionManager = this.host.createSelectionManager();
+        this.events = (this.host as any).eventService || null;
         this.root.classList.add("tbv");
         this.root.innerHTML = MARKUP;
 
@@ -249,6 +251,17 @@ export class Visual implements IVisual {
 
     // ---------- update ----------
     public update(options: VisualUpdateOptions): void {
+        if (this.events) this.events.renderingStarted(options);
+        try {
+            this.render(options);
+            if (this.events) this.events.renderingFinished(options);
+        } catch (e) {
+            if (this.events) this.events.renderingFailed(options, String(e));
+            throw e;
+        }
+    }
+
+    private render(options: VisualUpdateOptions): void {
         const vp = options.viewport;
         this.root.style.width = vp.width + "px";
         this.root.style.height = vp.height + "px";
