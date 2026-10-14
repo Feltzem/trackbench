@@ -13,7 +13,7 @@ Get the latest build from [Releases](https://github.com/Feltzem/trackbench/relea
 | `TrackBench_<ver>_x64_en-US.msi` | Windows installer for managed deployment |
 | `TrackBench-PowerBI-v<ver>.pbiviz` | Power BI custom visual |
 
-To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`. CI builds all four files and attaches them.
+To publish a release, bump `version` in `src-tauri/tauri.conf.json` (and `Cargo.toml`, `powerbi/pbiviz.json`) and push to `main`. When that version has no tag yet, CI creates release `v<version>` and attaches all four files.
 
 ## Quick start
 
