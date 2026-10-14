@@ -48,7 +48,7 @@ const TBBridge = (() => {
   if (native){
     const invoke = T.core.invoke;
     return {
-      native: true,
+      native: true, canOpenCsv: true, canPng: true,
       basename,
       /** Ask for a CSV. Resolves {survey, path} or null. */
       async openCsv(){ const path = await invoke('pick_csv'); return path ? this.openPath(path) : null; },
@@ -70,7 +70,7 @@ const TBBridge = (() => {
     };
   }
   return {
-    native: false,
+    native: false, canOpenCsv: true, canPng: true,
     basename,
     async openCsv(){ const f = await pickFile('.csv,.txt,.tlgx'); return f ? this.openFile(f) : null; },
     async openFile(f){

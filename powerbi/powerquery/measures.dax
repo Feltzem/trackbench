@@ -1,0 +1,34 @@
+// Suggested measures for the Gate Crossings table.
+
+Gate Count =
+    CALCULATE ( COUNTROWS ( 'Gate Crossings' ), 'Gate Crossings'[IsFirstAtGate] = TRUE () )
+
+All Crossings =
+    COUNTROWS ( 'Gate Crossings' )
+
+// Peak hour factor for the selected gate and day: busiest hour / (4 × its busiest 15 min).
+PHF =
+VAR q15 =
+    ADDCOLUMNS ( VALUES ( 'Gate Crossings'[Interval15] ), "@n", [Gate Count] )
+VAR hours =
+    ADDCOLUMNS (
+        q15,
+        "@hour",
+            SUMX (
+                FILTER ( q15, [Interval15] >= EARLIER ( [Interval15] )
+                    && [Interval15] < EARLIER ( [Interval15] ) + TIME ( 1, 0, 0 ) ),
+                [@n] ),
+        "@max15",
+            MAXX (
+                FILTER ( q15, [Interval15] >= EARLIER ( [Interval15] )
+                    && [Interval15] < EARLIER ( [Interval15] ) + TIME ( 1, 0, 0 ) ),
+                [@n] )
+    )
+VAR peak = TOPN ( 1, hours, [@hour], DESC )
+RETURN
+    DIVIDE ( MAXX ( peak, [@hour] ), 4 * MAXX ( peak, [@max15] ) )
+
+// 85th percentile crossing speed
+Speed 85th =
+    CALCULATE ( PERCENTILEX.INC ( 'Gate Crossings', 'Gate Crossings'[Speed], 0.85 ),
+        'Gate Crossings'[IsFirstAtGate] = TRUE () )

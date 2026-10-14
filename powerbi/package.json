@@ -1,0 +1,16 @@
+{
+  "name": "trackbench-powerbi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TrackBench as a Power BI custom visual",
+  "scripts": {
+    "sync": "node scripts/sync-ui.mjs",
+    "start": "npm run sync && pbiviz start",
+    "package": "npm run sync && pbiviz package"
+  },
+  "devDependencies": {
+    "powerbi-visuals-api": "~5.3.0",
+    "powerbi-visuals-tools": "^5.5.1",
+    "typescript": "^5.4.5"
+  }
+}

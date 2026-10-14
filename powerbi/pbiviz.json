@@ -1,0 +1,25 @@
+{
+  "visual": {
+    "name": "trackBench",
+    "displayName": "TrackBench",
+    "guid": "trackBench9F3C2A7E41B84D0C",
+    "visualClassName": "Visual",
+    "version": "1.0.0.0",
+    "description": "Traffic survey analysis for DataFromSky trajectories: gates, regions, counts, peak hours, OD, speeds, waiting times and near-miss screening.",
+    "supportUrl": "https://github.com/Feltzem/trackbench",
+    "gitHubUrl": "https://github.com/Feltzem/trackbench"
+  },
+  "apiVersion": "5.3.0",
+  "author": {
+    "name": "Dale",
+    "email": "4616528+Feltzem@users.noreply.github.com"
+  },
+  "assets": {
+    "icon": "assets/icon.png"
+  },
+  "style": "style/visual.less",
+  "capabilities": "capabilities.json",
+  "dependencies": null,
+  "stringResources": [],
+  "version": "1.0.0.0"
+}

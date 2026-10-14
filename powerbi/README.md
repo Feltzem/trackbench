@@ -1,0 +1,93 @@
+# TrackBench for Power BI
+
+A Power BI custom visual that runs the TrackBench interface over a report's track points: gates, regions, scale lines, heatmaps, speed map, playback, counts, OD, speeds, waiting times and PET screening. The visual and the desktop app share one codebase (`../ui`).
+
+## Setup in a report
+
+| Step | What to do |
+|---|---|
+| 1. Export from DFS | DFS Viewer › Analysis › Export Trajectories to CSV. All object types, whole video, image coordinates in pixels. |
+| 2. Parameters | Home › Manage Parameters. Add `DfsCsvPath` (Text, full file path) and `VideoStart` (Date/Time, fallback when the file name has no `YYYYMMDD_HHMMSS`). |
+| 3. Track Points query | New Source › Blank Query › Advanced Editor. Paste [`powerquery/Track Points.pq`](powerquery/Track%20Points.pq) and name it **Track Points**. |
+| 4. Import the visual | Visualizations › … › Import a visual from a file › `TrackBench.pbiviz` (from the CI artifact or `dist/`). |
+| 5. Add fields | Track ID ← `TrackID`, Time ← `ClockSec`, Image X ← `X`, Image Y ← `Y`, Mode ← `Mode`, Speed ← `Speed`, Score ← `Score` |
+| 6. Draw | Gates, regions and scale lines save inside the visual in the `.pbix`. |
+
+Use `ClockSec` for Time. It needs no date hierarchy and gives correct clock times. A `Timestamp` column also works if you pick the field itself, not its hierarchy.
+
+## Data shape
+
+`Track Points`, one row per point:
+
+| Column | Type | Notes |
+|---|---|---|
+| TrackID | text | DFS track ID |
+| Mode | text | Pedestrian, Bicycle, Car, … |
+| Score | number | Detection score % |
+| PointIndex | int | Order within the track |
+| VideoSec | number | Seconds from video start |
+| Timestamp | datetime | VideoStart + VideoSec |
+| ClockSec | number | Seconds since midnight. Use as the visual's Time. |
+| SurveyDate | date | For date slicers |
+| X, Y | number | Image pixels |
+| Speed | number | Export's unit, kpx/h without calibration |
+
+The Ward St / Tainui St survey produces 110,832 rows. The visual pages them in 30,000-row windows. Power BI caps a visual's data at about 1 million rows and 100 MB, which is several full survey days.
+
+## How it behaves in a report
+
+| Report action | Effect |
+|---|---|
+| Slicer or filter on SurveyDate, ClockSec, Mode, TrackID | TrackBench analyses only the filtered points |
+| Highlight in TrackBench (OD cell, route, region, uncounted) › **Filter report** | Filters other visuals to those Track IDs (basic filter on `Track Points[TrackID]`) |
+| **Clear filter** in the legend | Removes that filter |
+| Export › workbook / crossings / project | Power BI download dialog. Needs the tenant setting that allows file downloads from custom visuals. |
+| Open › Background frame | Picks a local image, shrinks it to 1600 px JPEG and saves it in the visual |
+
+Format pane:
+
+| Card | Settings |
+|---|---|
+| Survey | Name, date (YYYY-MM-DD), time zero (HH:MM:SS, keep 00:00:00 for ClockSec), speed unit, frame width and height |
+| Layout | Analysis panel, header bar, dark theme |
+
+## Gate crossings as a model table
+
+Ordinary Power BI visuals can use the gates drawn in TrackBench.
+
+1. TrackBench › Setup › **Gates for Power Query** › Copy
+2. Add a Text parameter `GatesJson` with the copied JSON
+3. Blank query › paste [`powerquery/Gate Crossings.pq`](powerquery/Gate%20Crossings.pq) › name it **Gate Crossings**
+4. Add the measures in [`powerquery/measures.dax`](powerquery/measures.dax)
+
+`Gate Crossings` columns: TrackID, Mode, Gate, Direction, DirectionName, Timestamp, Interval15, Speed, IsFirstAtGate. Counting rows with `IsFirstAtGate = TRUE` gives the same gate count as TrackBench and DFS Viewer. Relate `TrackID` to `Track Points[TrackID]` for cross-filtering.
+
+## Build
+
+```sh
+cd powerbi
+npm install
+npm run package        # → dist/TrackBench.<version>.pbiviz
+npm start              # dev server for the Power BI developer visual (needs pbiviz certificates)
+```
+
+`npm run sync` copies `../ui` into `src/gen/` and `style/trackbench.css`. Both `package` and `start` run it first. CI builds the `.pbiviz` on every push and uploads it as the **TrackBench-PowerBI** artifact.
+
+## Files
+
+```
+powerbi/
+├── capabilities.json        Data roles, 30k-row paging, saved objects, ExportContent privilege
+├── pbiviz.json              Visual identity and API version
+├── src/visual.ts            Host adapter: rows → tracks, saved state, filters, downloads, format pane
+├── scripts/sync-ui.mjs      Shares ../ui with the visual
+├── powerquery/              Track Points, Gate Crossings, suggested DAX
+└── test/                    Browser harness with a mock Power BI host
+```
+
+## Limits
+
+- The visual can't write tables back to the model. Gate Crossings recomputes from `GatesJson` on refresh.
+- Snapshot PNG export is off because Power BI's download API takes txt, csv, json, xml, pdf and xlsx only.
+- File pickers (background frame, project file) depend on the Power BI host allowing them inside visuals. Power BI Desktop allows them.
+- Fonts fall back to Segoe UI because visuals can't load web fonts.

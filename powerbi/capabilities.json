@@ -1,0 +1,68 @@
+{
+  "dataRoles": [
+    { "name": "trackId", "kind": "Grouping", "displayName": "Track ID", "description": "DFS track identifier, one value per object" },
+    { "name": "mode", "kind": "Grouping", "displayName": "Mode", "description": "Object class, e.g. Pedestrian, Bicycle, Car" },
+    { "name": "time", "kind": "Grouping", "displayName": "Time", "description": "Seconds since midnight (ClockSec) or a date/time column" },
+    { "name": "x", "kind": "Grouping", "displayName": "Image X", "description": "Image x in pixels" },
+    { "name": "y", "kind": "Grouping", "displayName": "Image Y", "description": "Image y in pixels" },
+    { "name": "speed", "kind": "Grouping", "displayName": "Speed", "description": "Optional. Speed in the export's unit; computed from positions when empty" },
+    { "name": "score", "kind": "Grouping", "displayName": "Score", "description": "Optional. DFS detection score in percent" }
+  ],
+  "dataViewMappings": [
+    {
+      "conditions": [
+        { "trackId": { "max": 1 }, "mode": { "max": 1 }, "time": { "max": 1 }, "x": { "max": 1 }, "y": { "max": 1 }, "speed": { "max": 1 }, "score": { "max": 1 } }
+      ],
+      "table": {
+        "rows": {
+          "select": [
+            { "for": { "in": "trackId" } },
+            { "for": { "in": "mode" } },
+            { "for": { "in": "time" } },
+            { "for": { "in": "x" } },
+            { "for": { "in": "y" } },
+            { "for": { "in": "speed" } },
+            { "for": { "in": "score" } }
+          ],
+          "dataReductionAlgorithm": { "window": { "count": 30000 } }
+        }
+      }
+    }
+  ],
+  "objects": {
+    "general": {
+      "properties": {
+        "filter": { "type": { "filter": true } }
+      }
+    },
+    "project": {
+      "properties": {
+        "state": { "type": { "text": true } },
+        "frame": { "type": { "text": true } }
+      }
+    },
+    "survey": {
+      "properties": {
+        "name": { "type": { "text": true } },
+        "date": { "type": { "text": true } },
+        "startTime": { "type": { "text": true } },
+        "speedUnit": { "type": { "text": true } },
+        "frameWidth": { "type": { "numeric": true } },
+        "frameHeight": { "type": { "numeric": true } }
+      }
+    },
+    "display": {
+      "properties": {
+        "showPanel": { "type": { "bool": true } },
+        "showHeader": { "type": { "bool": true } },
+        "dark": { "type": { "bool": true } }
+      }
+    }
+  },
+  "supportsLandingPage": true,
+  "supportsEmptyDataView": true,
+  "supportsMultiVisualSelection": false,
+  "privileges": [
+    { "name": "ExportContent", "essential": false }
+  ]
+}

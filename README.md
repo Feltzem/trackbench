@@ -1,6 +1,6 @@
 # TrackBench
 
-Desktop app for traffic surveys recorded with DataFromSky (DFS). It opens the trajectory CSV that DFS Viewer exports. You draw gates and regions over the camera frame and get counts, peak hours, origin–destination, speeds, waiting times and near-miss screening. Native builds run on macOS and Windows.
+Desktop app for traffic surveys recorded with DataFromSky (DFS). It opens the trajectory CSV that DFS Viewer exports. You draw gates and regions over the camera frame and get counts, peak hours, origin–destination, speeds, waiting times and near-miss screening. Native builds run on macOS and Windows. A Power BI custom visual built from the same code lives in [`powerbi/`](powerbi/README.md).
 
 ## Quick start
 
@@ -12,7 +12,7 @@ Desktop app for traffic surveys recorded with DataFromSky (DFS). It opens the tr
 | Open a survey at launch | `cargo run --release -- ~/surveys/20260611_070000.csv` | `cargo run --release -- C:\surveys\20260611_070000.csv` |
 | Build installers | `cargo install tauri-cli --version "^2" --locked`, then `cargo tauri build` | same |
 
-Installers land in `target/release/bundle/` (`dmg/` on macOS, `msi/` and `nsis/` on Windows). The GitHub Actions workflow builds both on every push to `main`. Download them from the run's **Artifacts**.
+Installers land in `target/release/bundle/` (`dmg/` on macOS, `msi/` and `nsis/` on Windows). The GitHub Actions workflow builds both, plus the Power BI `.pbiviz`, on every push to `main`. Download them from the run's **Artifacts**.
 
 ## Getting data out of DFS
 
@@ -41,8 +41,9 @@ trackbench/
 │       ├── engine.js         Interactive analysis: crossings, intervals, OD, regions, PET
 │       ├── app.js            Drawing, canvas, panels, exports
 │       └── xlsx.js           Minimal .xlsx writer
+├── powerbi/                  Power BI custom visual + Power Query scripts (see powerbi/README.md)
 ├── samples/                  Survey exports for local testing (git-ignored)
-└── .github/workflows/        CI: core tests, macOS universal .dmg, Windows .msi/.exe
+└── .github/workflows/        CI: core tests, macOS .dmg, Windows .msi/.exe, Power BI .pbiviz
 ```
 
 ## How a CSV gets to the screen

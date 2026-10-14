@@ -1,0 +1,34 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../style/trackbench.css">
+<style>body{margin:0} #host{width:1280px;height:760px}</style></head><body><div id="host"></div>
+<script src="visual.bundle.js"></script>
+<script>
+const log = window.__log = [];
+let persisted = {};
+const host = {
+  createSelectionManager: () => ({ showContextMenu: () => log.push('ctx') }),
+  persistProperties: (c) => { for (const m of c.merge) { persisted[m.objectName] = Object.assign(persisted[m.objectName]||{}, m.properties); } log.push('persist:'+Object.keys(c.merge[0].properties).join(',')); },
+  applyJsonFilter: (f, o, p, a) => { window.__filter = f; log.push('filter:'+(f? f.values.length : 'clear')+':'+(f?JSON.stringify(f.target):'')); },
+  fetchMoreData: () => { window.__fetch = (window.__fetch||0)+1; setTimeout(()=>window.__next(), 0); return true; },
+  downloadService: { exportVisualsContent: async (content, name, type, desc) => { window.__dl = {name, type, len: content.length, head: content.slice(0,8)}; return true; } }
+};
+const cols = [
+  { displayName:'TrackID', queryName:'Track Points.TrackID', roles:{trackId:true} },
+  { displayName:'Mode', queryName:'Track Points.Mode', roles:{mode:true} },
+  { displayName:'ClockSec', queryName:'Track Points.ClockSec', roles:{time:true} },
+  { displayName:'X', queryName:'Track Points.X', roles:{x:true} },
+  { displayName:'Y', queryName:'Track Points.Y', roles:{y:true} },
+  { displayName:'Speed', queryName:'Track Points.Speed', roles:{speed:true} },
+  { displayName:'Score', queryName:'Track Points.Score', roles:{score:true} },
+];
+const v = new TBV.Visual({ host, element: document.getElementById('host') });
+window.__visual = v;
+const vp = { width:1280, height:760 };
+window.__update = (rows, segment, objects) => v.update({ viewport: vp, type: 2, dataViews: [{ metadata: { columns: cols, segment: segment ? {} : undefined, objects: objects || { project: persisted.project } }, table: { columns: cols, rows } }] });
+window.__empty = () => v.update({ viewport: vp, type: 2, dataViews: [] });
+fetch('rows.json').then(r=>r.json()).then(all => {
+  window.__all = all; let n = 30000;
+  window.__next = () => { n = Math.min(all.length, n + 30000); window.__update(all.slice(0, n), n < all.length); if (n >= all.length) window.__ready = true; };
+  window.__empty();
+  setTimeout(() => window.__update(all.slice(0, n), true), 300);
+});
+</script></body></html>

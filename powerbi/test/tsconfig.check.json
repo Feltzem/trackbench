@@ -1,0 +1,2 @@
+{ "compilerOptions": { "noEmit": true, "ignoreDeprecations": "6.0", "target": "es2019", "lib": ["es2020","dom","dom.iterable"], "moduleResolution": "node", "skipLibCheck": true, "baseUrl": "..", "paths": { "powerbi-visuals-api": ["test/types/powerbi-visuals-api"] }, "types": [] },
+  "files": ["../src/visual.ts", "less.d.ts"] }

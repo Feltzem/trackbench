@@ -38,19 +38,25 @@ const st = {
 };
 let A = null; // derived analysis
 
-function setData(S, survey, proj, path){
+function setData(S, survey, proj, path, opts={}){
+  const prev = st.S; const keep = !!(opts.keep && prev && prev.width===S.width && prev.height===S.height);
+  const prevWin = st.win.slice();
   st.S = S; st.path = path||null; $('#welcome').hidden = true; $('#exportBtn').disabled = false;
-  const saved = store.get('tb:proj:'+S.fileName);
+  const saved = TBBridge.loadState ? TBBridge.loadState(S) : store.get('tb:proj:'+S.fileName);
+  if (saved && saved.style) st.style = Object.assign(DEFAULT_STYLE(), saved.style, {cls:Object.assign({}, saved.style.cls||{})});
+  if (saved && saved.an) st.an = Object.assign(DEFAULT_ANALYSIS(), saved.an);
   st.survey = Object.assign({}, survey, saved&&saved.survey||{});
   st.proj = saved&&saved.proj ? saved.proj : proj;
   st.proj.refs = st.proj.refs||[]; st.proj.regions=st.proj.regions||[]; st.proj.excluded=st.proj.excluded||[];
   A=null; st.history=[]; st.sel=null; st.selTrack=null; st.highlight=null; st.robust={};
   for (const c of S.classes) if (!st.style.cls[c]) st.style.cls[c] = {colour: TB.CLASS_COLOUR[c]||'#a3aaa7', show:true, label:TB.classLabel(c)};
-  for (const c of S.classes) st.style.cls[c].show = true;
-  st.win=[S.tmin, S.tmax]; st.play.t=S.tmin;
+  if (!keep) for (const c of S.classes) st.style.cls[c].show = true;
+  st.win = keep ? [Math.max(S.tmin, Math.min(prevWin[0], S.tmax)), Math.min(S.tmax, Math.max(prevWin[1], S.tmin))] : [S.tmin, S.tmax];
+  if (st.win[1]-st.win[0] < 1) st.win=[S.tmin, S.tmax];
+  st.play.t=S.tmin;
   if (st.an.still==null) st.an.still = null;
   TB.applyCalibration(S, st.proj.refs);
-  buildChrome(); fitView(); analyse(); renderPanel(); requestRender(true); drawTimeline();
+  applyTheme(); buildChrome(); if (!keep) fitView(); analyse(); renderPanel(); requestRender(true); drawTimeline();
   TBBridge.setTitle(`TrackBench — ${st.survey.name||S.fileName}`);
 }
 
@@ -58,7 +64,9 @@ function setData(S, survey, proj, path){
 let saveT=0;
 function persist(){
   clearTimeout(saveT);
-  saveT=setTimeout(()=>{ if (!st.S) return; store.set('tb:proj:'+st.S.fileName, {survey:st.survey, proj:st.proj}); store.set('tb:style', st.style); store.set('tb:analysis', st.an); }, 300);
+  saveT=setTimeout(()=>{ if (!st.S) return;
+    if (TBBridge.saveState) { TBBridge.saveState({survey:st.survey, proj:st.proj, style:st.style, an:st.an}); return; }
+    store.set('tb:proj:'+st.S.fileName, {survey:st.survey, proj:st.proj}); store.set('tb:style', st.style); store.set('tb:analysis', st.an); }, TBBridge.saveState ? 700 : 300);
 }
 function snapshot(){ st.history.push(JSON.stringify(st.proj)); if (st.history.length>60) st.history.shift(); }
 function undo(){ const s=st.history.pop(); if (!s) { toast('Nothing to undo'); return; } st.proj=JSON.parse(s); st.sel=null; projChanged(true); }
@@ -378,7 +386,8 @@ function renderLegend(){
   if (st.layers.heat||st.layers.dwell){ h+=`<div class="row" style="font-weight:600;margin-top:4px">${st.layers.dwell?'Time spent (dwell)':'Objects passing'}</div><div class="ramp" style="background:linear-gradient(90deg,${rgba(st.style.heatColour,0.15)},${st.style.heatColour},#fff)"></div><div class="ends"><span>Low</span><span>High</span></div>`; }
   if (st.layers.ends) h+=`<div class="row" style="margin-top:4px">○ start &nbsp;● end &nbsp;<span style="color:#ffcf4a">◯</span> likely track break</div>`;
   if (st.layers.conflicts && A.inter && A.inter.length) h+=`<div class="row"><span style="color:#ff5c5c">◇</span> PET &lt; 1 s <span style="color:#ffb020;margin-left:6px">◇</span> 1–${st.an.pet} s</div>`;
-  if (st.highlight) h+=`<div class="row" style="margin-top:4px;gap:8px"><span>Highlighted: <b>${esc(st.hlLabel)}</b> (${fmt(st.highlight.size)})</span><button class="btn small" id="clearHl" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)">Clear</button></div>`;
+  if (st.highlight) h+=`<div class="row" style="margin-top:4px;gap:8px"><span>Highlighted: <b>${esc(st.hlLabel)}</b> (${fmt(st.highlight.size)})</span><button class="btn small" id="clearHl" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)">Clear</button>${TBBridge.filterTracks?`<button class="btn small" id="filterHl" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)" title="Filter the other visuals on this report page to these tracks">Filter report</button>`:''}</div>`;
+  if (TBBridge.filterTracks && st.reportFilter) h+=`<div class="row" style="gap:8px"><span>Report filtered to <b>${fmt(st.reportFilter)}</b> tracks</span><button class="btn small" id="clearFilter" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)">Clear filter</button></div>`;
   $('#legend').innerHTML=h; $('#legend').hidden=!h;
 }
 
@@ -831,6 +840,9 @@ function pSetup(){
     <div class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${rb? (rb.spread>0.08? `<span class="badge warn">Sensitive</span> An 8 px shift gives ${fmt(rb.lo)}–${fmt(rb.hi)}` : `<span class="badge ok">Stable</span> An 8 px shift gives ${fmt(rb.lo)}–${fmt(rb.hi)}`) : '<span class="muted">Checking placement…</span>'}<button class="btn small ghost" data-flipgate="${g.id}" title="Swap the two directions">Swap directions</button></div></div>`;
   }
   h+=`</div>`;
+  if (st.proj.gates.length) h+=`<details class="sec"><summary class="small" style="cursor:pointer">Gates for Power Query</summary>
+    <textarea class="inp mono" id="pqGates" rows="5" readonly style="font-size:11px">${esc(JSON.stringify(gatesForPQ()))}</textarea>
+    <div class="ctrls"><button class="btn small" data-do="copygates">Copy</button><span class="small muted">Paste into the GatesJson parameter of the Gate Crossings query.</span></div></details>`;
   // regions brief
   if (st.proj.regions.length) h+=`<div class="sec"><h3>Regions</h3><span class="small">${st.proj.regions.map(r=>esc(r.name)).join(', ')}. Edit them on the Regions tab.</span></div>`;
   // scale
@@ -919,6 +931,7 @@ pb.addEventListener('input', e=>{
   if (t.dataset.rname){ const r=st.proj.regions.find(x=>x.id===t.dataset.rname); r.name=t.value; persist(); requestRender(); }
 });
 function styleChanged(re){ persist(); if (re){ analyse(); drawTimeline(); } renderModeChips(); renderPanel(); requestRender(true); drawTimeline(); }
+function gatesForPQ(){ return st.proj.gates.map(g=>({name:g.name, ax:+g.ax.toFixed(2), ay:+g.ay.toFixed(2), bx:+g.bx.toFixed(2), by:+g.by.toFixed(2), dirA:dirName(g,1), dirB:dirName(g,2)})); }
 function runDo(d){
   const [k,v]=d.split(/:(.*)/);
   if (k==='tool') setTool(v);
@@ -931,6 +944,9 @@ function runDo(d){
   else if (k==='hlfrag') highlight(A.breakSet, 'either side of a likely break');
   else if (k==='exshort'){ snapshot(); const ex=new Set(st.proj.excluded); A.short.forEach(i=>ex.add(st.S.tracks[i].id)); st.proj.excluded=[...ex]; projChanged(false); drawTimeline(); renderModeChips(); toast(`Excluded ${fmt(A.short.length)} short tracks`); }
   else if (k==='restore'){ snapshot(); st.proj.excluded=[]; projChanged(false); drawTimeline(); renderModeChips(); }
+  else if (k==='copygates'){ const ta=$('#pqGates'); const txt=ta?ta.value:JSON.stringify(gatesForPQ());
+    const fallback=()=>{ if (ta){ ta.focus(); ta.select(); try{ document.execCommand('copy'); toast('Gates copied'); }catch(e){ toast('Select the text and copy it'); } } };
+    try{ navigator.clipboard.writeText(txt).then(()=>toast('Gates copied'), fallback); }catch(e){ fallback(); } }
   else if (k==='resetstyle'){ const cls={}; for (const c of st.S.classes) cls[c]={colour:TB.CLASS_COLOUR[c]||'#a3aaa7', show:true, label:TB.classLabel(c)}; st.style=Object.assign(DEFAULT_STYLE(),{cls}); applyTheme(); styleChanged(true); }
 }
 function jumpInteraction(x){
@@ -992,6 +1008,7 @@ function addRecent(path, name, n){ const r=recent().filter(x=>x.path!==path); r.
 /* welcome */
 function renderWelcome(){
   const el=$('#welcome'); const rec = TBBridge.native ? recent() : [];
+  if (TBBridge.landingHtml){ st.S=null; el.innerHTML=TBBridge.landingHtml(); el.hidden=false; $('#exportBtn').disabled=true; $('#surveyHead').innerHTML='<b>No track data</b>'; return; }
   const mod = /Mac/i.test(navigator.platform||navigator.userAgent) ? '⌘' : 'Ctrl+';
   el.innerHTML = `<div class="welcome-card">
     <h1>Open a DataFromSky trajectory export</h1>
@@ -1005,6 +1022,7 @@ function renderWelcome(){
 }
 $('#welcome').addEventListener('click', e=>{ const o=e.target.closest('[data-open]'); if (o){ openWhat(o.dataset.open); return; } const r=e.target.closest('[data-recent]'); if (r) openPathAny(r.dataset.recent); });
 function pWelcomePanel(){
+  if (TBBridge.welcomePanelHtml) return TBBridge.welcomePanelHtml();
   return `<div class="sec"><h3>How it works</h3><ol class="steps">
     <li><b>Export from DFS Viewer.</b> Analysis › Export Trajectories to CSV, all object types, whole video, image coordinates in pixels.</li>
     <li><b>Open the CSV here.</b> Rust parses it in a second or two, even for a 12-hour survey.</li>
@@ -1126,14 +1144,29 @@ function snapshotPng(){
 let toastT=0; function toast(msg, ms=2800){ let el=$('.toast'); if (!el){ el=document.createElement('div'); el.className='toast'; el.setAttribute('role','status'); document.body.appendChild(el); } el.textContent=msg; el.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>el.hidden=true, ms); }
 
 /* ---------- legend clear ---------- */
-$('#legend').addEventListener('click', e=>{ if (e.target.id==='clearHl') highlight(null,''); });
+$('#legend').addEventListener('click', e=>{
+  if (e.target.id==='clearHl') highlight(null,'');
+  if (e.target.id==='filterHl' && st.highlight && TBBridge.filterTracks){ const ids=[...st.highlight].map(i=>st.S.tracks[i].id); TBBridge.filterTracks(ids); st.reportFilter=ids.length; renderLegend(); toast(`Filtered the report to ${fmt(ids.length)} tracks`); }
+  if (e.target.id==='clearFilter' && TBBridge.clearFilter){ TBBridge.clearFilter(); st.reportFilter=0; renderLegend(); }
+});
 
 /* ---------- boot ---------- */
 applyTheme();
 new ResizeObserver(()=>resize()).observe(cwrap);
 new ResizeObserver(()=>tlResize()).observe(tl);
+if (TBBridge.canOpenCsv===false) document.querySelectorAll('[data-open="csv"],[data-open="sample"]').forEach(e=>e.hidden=true);
+if (TBBridge.canPng===false) document.querySelectorAll('[data-export="png"]').forEach(e=>e.hidden=true);
 renderWelcome(); renderPanel();
 setHint();
 TBBridge.pendingFiles().then(async list=>{ for (const p of list||[]){ lastOpen={p,t:Date.now()}; await openPathAny(p); } });
 window.__tb = { st, get A(){ return A; } };
+// Host API: lets an embedding host (the Power BI visual) push data in.
+window.__tbApi = {
+  load(S, survey, opts){ setData(S, survey, {gates:[],regions:[],refs:[],excluded:[]}, null, opts||{}); },
+  landing(){ renderWelcome(); renderPanel(); requestRender(true); drawTimeline(); },
+  frame(blob){ readImg(blob); },
+  frameUrl(url){ const img=new Image(); img.onload=()=>{ st.bg=img; requestRender(true); renderPanel(); }; img.onerror=()=>toast('The background frame URL could not be loaded'); img.src=url; },
+  reportFilter(n){ st.reportFilter=n||0; if (st.S) renderLegend(); },
+  get state(){ return {survey:st.survey, proj:st.proj, style:st.style, an:st.an}; }
+};
 })();
