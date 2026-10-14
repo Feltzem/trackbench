@@ -1,0 +1,7 @@
+/target
+/src-tauri/gen/schemas
+# Survey data stays out of git. Put exports here for local tests.
+/samples/*
+!/samples/README.md
+.DS_Store
+Thumbs.db
