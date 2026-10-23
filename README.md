@@ -27,6 +27,29 @@ To publish a release, bump `version` in `src-tauri/tauri.conf.json` (and `Cargo.
 
 Installers land in `target/release/bundle/` (`dmg/` on macOS, `msi/` and `nsis/` on Windows). The GitHub Actions workflow builds both, plus the Power BI `.pbiviz`, on every push to `main`. Download them from the run's **Artifacts**.
 
+### Run and debug on Windows in VS Code
+
+Install the **Desktop development with C++** workload in Visual Studio Build
+Tools (including the Windows SDK), WebView2, and the recommended VS Code
+extensions (**C/C++** and **rust-analyzer**). Install the MSVC Rust toolchain:
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-msvc
+```
+
+Select **TrackBench (Windows)** in **Run and Debug**, then press **F5** to
+compile and debug, or **Ctrl+F5** to compile and run without debugging.
+**Ctrl+Shift+B** builds only; **Tasks: Run Task > Run TrackBench (Windows)**
+builds and launches from the terminal. These use an unoptimized debug build
+with native Rust debugging; the UI is embedded directly and needs no frontend
+build step. The executable is
+`target\x86_64-pc-windows-msvc\debug\trackbench.exe`.
+
+The build task selects MSVC explicitly, so it also works when your default
+Rust toolchain is GNU. It does not build installers or change your default
+toolchain. To open a survey when debugging, add its absolute path to `args`
+in [`.vscode/launch.json`](.vscode/launch.json).
+
 ## Getting data out of DFS
 
 The `.tlgx` file is encrypted, and TrackBench does not read it. Export from DFS Viewer instead:
@@ -90,13 +113,19 @@ A 12-hour survey with 110,832 points parses and renders in about a second.
 | Intervals | 5, 10, 15, 30 or 60 min, clock-aligned |
 | Peak hour | Rolling 60 min in 15 min steps. PHF = V / (4 × peak 15 min). |
 | Placement check | Recounts each gate shifted ±8 px and stretched ±15 px. Flags gates whose count moves more than 8%. |
-| OD and routes | First gate → last gate matrix, plus full direction-aware gate sequences |
+| OD and routes | First gate → last gate matrix, full direction-aware sequences, and movement breakdowns by class and time |
 | Speeds | Mean, 15th, 50th, 85th per gate and mode. Uses DFS native units (kpx/h) until you add scale references. |
 | Calibration | One or more scale lines of known length, blended by inverse distance. This suits wide-angle lenses. |
 | Regions | Entries, time inside, share stopped 2 s or more, wait percentiles, peak occupancy |
 | Safety | Post-encroachment time between crossing paths (default: mixed modes, PET ≤ 2 s, angle ≥ 30°) |
-| Data quality | Tracks crossing no gate, likely track breaks (new track within 3 s and 50 px), very short tracks, manual exclusions |
-| Exports | Excel workbook (10 sheets), crossing events CSV, full-frame PNG, project JSON |
+| Data quality | No-gate and entry/exit-only tracks, ranked likely fragment links, short-path reasons and distributions, manual review and exclusions |
+| Exports | Excel workbook (overview, movement, quality, and analysis sheets), crossing events CSV, full-frame PNG, project JSON |
+
+Movement quality is based on observed tracks and configured gate roles. A
+one-sided crossing can be caused by a cropped time window or view, and
+candidate fragment links are review suggestions rather than automatic OD
+corrections. Short-path duration and pixel-distance thresholds are adjustable;
+short tracks are not automatically excluded.
 
 ## Validation
 
@@ -112,9 +141,11 @@ A 12-hour survey with 110,832 points parses and renders in about a second.
 
 The gates were traced by eye from the DFS heatmap. A one-object difference is within that tracing error.
 
+`node --test ui/test/engine.test.js` runs the shared movement-quality engine fixtures.
+
 ## Projects and persistence
 
-- Gates, regions, scale and exclusions autosave per survey file name in the app's local storage.
+- Gate roles, regions, scale, quality-review annotations, thresholds and exclusions autosave per survey file name in the app's local storage.
 - **File › Save Project** writes a `.trackbench.json` to reuse the setup on another day at the same site.
 - When you open a new CSV, gates from the current survey carry over.
 
@@ -127,6 +158,10 @@ python3 -m http.server -d ui 8000   # then open http://localhost:8000
 ```
 
 Under Tauri, `window.__TAURI__` is present and `bridge.js` switches to the Rust commands.
+
+Click **Fit** beside the canvas zoom controls (or press **F**) to centre the
+entire track extent and background frame in the viewing area with a small margin.
+The background stays aligned to the survey coordinates while fitting.
 
 ## Rust commands
 

@@ -10,7 +10,7 @@
 // rows matches the DFS Viewer "each object once" gate count.
 //
 // Output columns
-//   TrackID, Mode, Gate, Direction, DirectionName, Timestamp, Interval15, Speed, IsFirstAtGate
+//   TrackID, Mode, Gate, Direction, DirectionName, Role, Timestamp, Interval15, Speed, IsFirstAtGate
 let
     Gates = Json.Document(GatesJson),
     Grouped = Table.Group(#"Track Points", {"TrackID", "Mode"},
@@ -52,18 +52,22 @@ let
         let v = if d = 1 then g[dirA]? else g[dirB]?
         in if v = null or v = "" then "Dir " & Text.From(d) else v,
 
+    DirRole = (g as record, d as number) as text =>
+        let v = if d = 1 then g[roleA]? else g[roleB]?
+        in if v = null or v = "" then "Unclassified" else v,
+
     WithCrossings = Table.AddColumn(Grouped, "Crossings", (r) =>
         List.Combine(List.Transform(Gates, (g) =>
             let h = CrossTrack(r[Pts], g)
             in List.Transform(List.Positions(h), (i) =>
-                h{i} & [Gate = g[name], DirectionName = DirName(g, h{i}[Direction]), IsFirstAtGate = (i = 0)])))),
+                h{i} & [Gate = g[name], DirectionName = DirName(g, h{i}[Direction]), Role = DirRole(g, h{i}[Direction]), IsFirstAtGate = (i = 0)])))),
     Slim = Table.SelectColumns(WithCrossings, {"TrackID", "Mode", "Crossings"}),
     Expanded = Table.ExpandListColumn(Slim, "Crossings"),
     NonNull = Table.SelectRows(Expanded, each [Crossings] <> null),
     Recs = Table.ExpandRecordColumn(NonNull, "Crossings",
-        {"Gate", "Direction", "DirectionName", "Timestamp", "Speed", "IsFirstAtGate"}),
+        {"Gate", "Direction", "DirectionName", "Role", "Timestamp", "Speed", "IsFirstAtGate"}),
     Typed = Table.TransformColumnTypes(Recs, {
-        {"Gate", type text}, {"Direction", Int64.Type}, {"DirectionName", type text},
+        {"Gate", type text}, {"Direction", Int64.Type}, {"DirectionName", type text}, {"Role", type text},
         {"Timestamp", type datetime}, {"Speed", type number}, {"IsFirstAtGate", type logical}}),
     WithInterval = Table.AddColumn(Typed, "Interval15", each
         let d = [Timestamp]

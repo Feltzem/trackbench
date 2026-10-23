@@ -7,13 +7,15 @@ A Power BI custom visual that runs the TrackBench interface over a report's trac
 | Step | What to do |
 |---|---|
 | 1. Export from DFS | DFS Viewer › Analysis › Export Trajectories to CSV. All object types, whole video, image coordinates in pixels. |
-| 2. Parameters | Home › Manage Parameters. Add `DfsCsvPath` (Text, full file path) and `VideoStart` (Date/Time, fallback when the file name has no `YYYYMMDD_HHMMSS`). |
-| 3. Track Points query | New Source › Blank Query › Advanced Editor. Paste [`powerquery/Track Points.pq`](powerquery/Track%20Points.pq) and name it **Track Points**. |
+| 2. Parameters | In Power BI Desktop, choose Home › Transform data to open Power Query Editor. There, choose Home › Manage Parameters › New Parameter. Add `DfsCsvPath` (Text, full file path) and `VideoStart` (Date/Time, fallback when the file name has no `YYYYMMDD_HHMMSS`). |
+| 3. Track Points query | In Power Query Editor, choose Home › New Source › Blank Query › Advanced Editor. Paste [`powerquery/Track Points.pq`](powerquery/Track%20Points.pq) and name it **Track Points**. |
 | 4. Import the visual | Visualizations › … › Import a visual from a file › `TrackBench.pbiviz` (from the CI artifact or `dist/`). |
 | 5. Add fields | Track ID ← `TrackID`, Time ← `ClockSec`, Image X ← `X`, Image Y ← `Y`, Mode ← `Mode`, Speed ← `Speed`, Score ← `Score` |
 | 6. Draw | Gates, regions and scale lines save inside the visual in the `.pbix`. |
 
 Use `ClockSec` for Time. It needs no date hierarchy and gives correct clock times. A `Timestamp` column also works if you pick the field itself, not its hierarchy.
+
+The parameters in this setup must be Power Query parameters, created in Power Query Editor. **Modeling › New parameter** creates a model (What-if) parameter instead; it cannot be used by the M query as `DfsCsvPath` or `VideoStart`.
 
 ## Data shape
 
@@ -51,6 +53,21 @@ Format pane:
 | Survey | Name, date (YYYY-MM-DD), time zero (HH:MM:SS, keep 00:00:00 for ClockSec), speed unit, frame width and height |
 | Layout | Analysis panel, header bar, dark theme |
 
+## Movement quality and short paths
+
+In **Setup**, assign each gate direction an Entry, Exit, or Unclassified role.
+The **Movements** tab then summarizes routes by mode and time, and separates
+complete, one-sided, no-gate, ambiguous, and unclassified tracks. Short-path
+thresholds (duration and image-pixel length) can be changed in Setup; their
+reason counts and mode/time breakdowns are shown separately from gate counts.
+
+Nearby same-mode tracks are listed as candidate fragments using endpoint
+distance, time gap, and heading continuity. The displayed score is a heuristic
+ranking, not a probability. Review or dismiss findings in the visual; these
+annotations save with the visual's project state, but do not modify report
+tables, automatically merge tracks, or change OD counts. The workbook export
+includes raw Track QA records and candidate fragment evidence.
+
 ## Gate crossings as a model table
 
 Ordinary Power BI visuals can use the gates drawn in TrackBench.
@@ -60,7 +77,7 @@ Ordinary Power BI visuals can use the gates drawn in TrackBench.
 3. Blank query › paste [`powerquery/Gate Crossings.pq`](powerquery/Gate%20Crossings.pq) › name it **Gate Crossings**
 4. Add the measures in [`powerquery/measures.dax`](powerquery/measures.dax)
 
-`Gate Crossings` columns: TrackID, Mode, Gate, Direction, DirectionName, Timestamp, Interval15, Speed, IsFirstAtGate. Counting rows with `IsFirstAtGate = TRUE` gives the same gate count as TrackBench and DFS Viewer. Relate `TrackID` to `Track Points[TrackID]` for cross-filtering.
+`Gate Crossings` columns: TrackID, Mode, Gate, Direction, DirectionName, Role, Timestamp, Interval15, Speed, IsFirstAtGate. `Role` is Entry, Exit, or Unclassified, as set in TrackBench; older gate JSON without role fields defaults to Unclassified. Counting rows with `IsFirstAtGate = TRUE` gives the same gate count as TrackBench and DFS Viewer. Relate `TrackID` to `Track Points[TrackID]` for cross-filtering.
 
 ## Build
 

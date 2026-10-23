@@ -14,7 +14,7 @@ const DEFAULT_STYLE = () => ({
   bgShow:true, bgBright:0.62, heatColour:'#ffb347', heatRadius:2, heatGain:1.0,
   gateColour:'#ffd23f', regionColour:'#7fd3ff', labelSize:13, badges:true
 });
-const DEFAULT_ANALYSIS = () => ({ interval:900, countMode:'unique', still:null, pet:2, petAngle:30, pairs:'mixed', minScore:0 });
+const DEFAULT_ANALYSIS = () => ({ interval:900, countMode:'unique', still:null, pet:2, petAngle:30, pairs:'mixed', minScore:0, shortDuration:1.5, shortDistance:30 });
 const LAYERS = [
   {k:'tracks', label:'Tracks'}, {k:'heat', label:'Volume heat'}, {k:'dwell', label:'Dwell heat'},
   {k:'speed', label:'Speed map'}, {k:'ends', label:'Track ends'}, {k:'conflicts', label:'Interactions'}
@@ -47,7 +47,7 @@ function setData(S, survey, proj, path, opts={}){
   if (saved && saved.an) st.an = Object.assign(DEFAULT_ANALYSIS(), saved.an);
   st.survey = Object.assign({}, survey, saved&&saved.survey||{});
   st.proj = saved&&saved.proj ? saved.proj : proj;
-  st.proj.refs = st.proj.refs||[]; st.proj.regions=st.proj.regions||[]; st.proj.excluded=st.proj.excluded||[];
+  st.proj.refs = st.proj.refs||[]; st.proj.regions=st.proj.regions||[]; st.proj.excluded=st.proj.excluded||[]; st.proj.qualityReview=st.proj.qualityReview||{};
   A=null; st.history=[]; st.sel=null; st.selTrack=null; st.highlight=null; st.robust={};
   for (const c of S.classes) if (!st.style.cls[c]) st.style.cls[c] = {colour: TB.CLASS_COLOUR[c]||'#a3aaa7', show:true, label:TB.classLabel(c)};
   if (!keep) for (const c of S.classes) st.style.cls[c].show = true;
@@ -106,17 +106,17 @@ function analyse(){
     const sp = ev.map(e=>e.s).filter(isFinite).sort((a,b)=>a-b);
     A.gate[g.id] = {ev, byCls, a:dA, b:dB, n:ev.length, sp, ph: TB.peakHour(ev.map(e=>e.t), startC, w0, w1)};
   }
-  // counted vs uncounted
-  const counted = new Set(A.eventsAll.map(e=>e.tr));
-  A.uncounted = A.visible.filter(t=>!counted.has(t.i)).map(t=>t.i);
-  // likely broken tracks: one track ends and another of the same mode starts nearby soon after
-  A.breaks=[]; const starts=A.visible.slice().sort((a,b)=>a.t0-b.t0); const st0=starts.map(t=>t.t0);
-  for (const t of A.visible){
-    const xe=t.x[t.n-1], ye=t.y[t.n-1], te=t.t1; let lo=0, hi=st0.length; while (lo<hi){ const m=(lo+hi)>>1; if (st0[m]<te) lo=m+1; else hi=m; }
-    for (let k=lo;k<starts.length && starts[k].t0<=te+3;k++){ const u=starts[k]; if (u.i===t.i||u.cls!==t.cls) continue; if (Math.hypot(u.x[0]-xe,u.y[0]-ye)<=50){ A.breaks.push({a:t.i, b:u.i, x:(xe+u.x[0])/2, y:(ye+u.y[0])/2, gap:u.t0-te}); break; } }
-  }
+  A.quality=TB.qualityAnalysis(A.visible, evAll, st.proj.gates, {
+    shortDuration:st.an.shortDuration, shortDistance:st.an.shortDistance,
+    allEvents:A.allEvents,windowStart:w0,windowEnd:w1,dataStart:S.tmin,dataEnd:S.tmax,
+    dt:S.dt,width:S.width,height:S.height
+  });
+  A.uncounted=A.quality.categories.noGate;
+  A.shortPaths=A.quality.shortPaths;
+  A.short=A.shortPaths.map(x=>x.tr);
+  A.fragments=TB.fragmentCandidates(A.visible,A.quality,{maxGap:3,maxDistance:50});
+  A.breaks=A.fragments.filter(x=>x.rank===1);
   A.breakSet=new Set(); A.breaks.forEach(b=>{ A.breakSet.add(b.a); A.breakSet.add(b.b); });
-  A.short = A.visible.filter(t=> (t.t1-t.t0)<1.5 || t.lenPx<30).map(t=>t.i);
   // interactions
   const pairFn = st.an.pairs==='all' ? (()=>true) : ((a,b)=> !(a==='pedestrian'&&b==='pedestrian'));
   A.inter = TB.interactions(S, okTrackWin, {cell:24, pet:st.an.pet, angle:st.an.petAngle, pair:pairFn}).filter(x=>x.t>=w0&&x.t<=w1);
@@ -157,8 +157,12 @@ function resize(){
   tlResize(); requestRender(true);
 }
 function fitView(){
-  if (!st.S) return; const r=cwrap.getBoundingClientRect(); const W=st.S.width, H=st.S.height;
-  const s=Math.min(r.width/W, r.height/H)*0.98; st.view={s, ox:(r.width-W*s)/2, oy:(r.height-H*s)/2}; requestRender(true); updZoom();
+  if (!st.S) return; const r=cwrap.getBoundingClientRect();
+  let x0=0, y0=0, x1=st.S.width, y1=st.S.height;
+  // The background is drawn in survey coordinates, not at its natural image size.
+  for (const tr of st.S.tracks){ const b=tr.bb; x0=Math.min(x0,b[0]); y0=Math.min(y0,b[1]); x1=Math.max(x1,b[2]); y1=Math.max(y1,b[3]); }
+  const W=x1-x0, H=y1-y0;
+  const s=Math.min(r.width/W, r.height/H)*0.98; st.view={s, ox:(r.width-W*s)/2-x0*s, oy:(r.height-H*s)/2-y0*s}; requestRender(true); updZoom();
 }
 const toImg=(sx,sy)=>[(sx-st.view.ox)/st.view.s, (sy-st.view.oy)/st.view.s];
 const toScr=(x,y)=>[x*st.view.s+st.view.ox, y*st.view.s+st.view.oy];
@@ -464,7 +468,7 @@ function endPointer(e){
     const D=st.draft; st.draft=null; const L=Math.hypot(D.bx-D.ax,D.by-D.ay);
     if (L*st.view.s<12){ requestRender(); toast(D.type==='gate'?'Drag across the path to draw a gate':'Drag along a feature of known length'); return; }
     snapshot();
-    if (D.type==='gate'){ const n=st.proj.gates.length+1; const g={id:uid('g'), name:'Gate '+n, ax:D.ax, ay:D.ay, bx:D.bx, by:D.by, dirA:'', dirB:''}; st.proj.gates.push(g); st.sel={type:'gate',id:g.id}; setTab('setup'); projChanged(true); focusSoon(`[data-gname="${g.id}"]`); }
+    if (D.type==='gate'){ const n=st.proj.gates.length+1; const g={id:uid('g'), name:'Gate '+n, ax:D.ax, ay:D.ay, bx:D.bx, by:D.by, dirA:'', dirB:'', roleA:'unclassified', roleB:'unclassified'}; st.proj.gates.push(g); st.sel={type:'gate',id:g.id}; setTab('setup'); projChanged(true); focusSoon(`[data-gname="${g.id}"]`); }
     else { const rf={id:uid('r'), ax:D.ax, ay:D.ay, bx:D.bx, by:D.by, m:null}; st.proj.refs.push(rf); st.sel={type:'ref',id:rf.id}; setTab('setup'); projChanged(true); focusSoon(`[data-refm="${rf.id}"]`); }
     return;
   }
@@ -501,7 +505,7 @@ function setHint(){
   const el=$('#hint'); el.textContent=H[st.tool]||''; el.hidden=!H[st.tool];
 }
 document.querySelectorAll('.tool[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
-$('#fitBtn').onclick=fitView; $('#undoBtn').onclick=undo;
+$('#fitBtn').onclick=fitView; $('#fitViewBtn').onclick=fitView; $('#undoBtn').onclick=undo;
 $('#zoomIn').onclick=()=>{ const r=cv.getBoundingClientRect(); zoomAt(1.25,r.width/2,r.height/2); };
 $('#zoomOut').onclick=()=>{ const r=cv.getBoundingClientRect(); zoomAt(0.8,r.width/2,r.height/2); };
 window.addEventListener('keydown', e=>{
@@ -605,11 +609,24 @@ function zoomToBox(bb, pad=80){ const r=cwrap.getBoundingClientRect(); const w=M
 /* ---------- panel ---------- */
 function setTab(t){ st.tab=t; store.set('tb:tab',t); document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected', b.dataset.tab===t)); renderPanel(); }
 $('#tabs').addEventListener('click', e=>{ const b=e.target.closest('.tab'); if (b) setTab(b.dataset.tab); });
+function highlightLabelAttr(label){ return `data-highlight-label="${esc(label)}"`; }
+function renderHighlightUi(){
+  const panel=$('#panelHighlight'), active=!!(st.highlight&&st.highlight.size);
+  if (panel){
+    panel.hidden=!active;
+    panel.innerHTML=active?`<div class="panel-highlight-copy"><b>Highlight active</b><span>${esc(st.hlLabel)} · ${fmt(st.highlight.size)} tracks</span></div><button class="btn small" data-do="clearhl">Clear highlight</button>`:'';
+  }
+  document.querySelectorAll('[data-highlight-label]').forEach(el=>{
+    const selected=active&&el.dataset.highlightLabel===st.hlLabel;
+    el.classList.toggle('is-highlighted',selected);
+    if (el instanceof HTMLButtonElement) el.setAttribute('aria-pressed',String(selected));
+  });
+}
 function renderPanel(){
   if (!st.S){ $('#pbody').innerHTML = pWelcomePanel(); return; } const fn={insights:pInsights, counts:pCounts, movements:pMovements, speeds:pSpeeds, regions:pRegions, safety:pSafety, setup:pSetup, style:pStyle}[st.tab]||pInsights;
-  chartData={}; const pb=$('#pbody'); const sc=pb.scrollTop; pb.innerHTML=fn(); pb.scrollTop=sc; bindCharts(pb); renderLegend(); renderTrackCard();
+  chartData={}; const pb=$('#pbody'); const sc=pb.scrollTop; pb.innerHTML=`<div class="panel-highlight" id="panelHighlight" role="status" aria-live="polite" hidden></div>${fn()}`; renderHighlightUi(); pb.scrollTop=sc; bindCharts(pb); renderLegend(); renderTrackCard();
 }
-function highlight(set, label){ st.highlight=set&&set.size? set : null; st.hlLabel=label||''; renderLegend(); requestRender(true); if (st.highlight) toast(`Highlighting ${fmt(set.size)} ${set.size===1?'track':'tracks'}: ${label}`); }
+function highlight(set, label){ st.highlight=set&&set.size? set : null; st.hlLabel=label||''; renderLegend(); renderHighlightUi(); requestRender(true); if (st.highlight) toast(`Highlighting ${fmt(set.size)} ${set.size===1?'track':'tracks'}: ${label}`); }
 
 /* --- charts (SVG) --- */
 let chartData={}; let chartSeq=0;
@@ -678,10 +695,10 @@ function pInsights(){
   for (const {g,d} of gates){ if (d.n<20) continue; const a=d.a/d.n; if (a>0.65||a<0.35){ const major=a>0.5?1:2; F.push({tag:'insight', html:`At <b>${esc(g.name)}</b>, ${pct(Math.max(a,1-a))} of objects travel <b>${esc(dirName(g,major))}</b>. Flow is strongly tidal.`, do:`gate:${g.id}`, act:'Open counts'}); } }
   // top route
   const rc=routeCounts(); const topR=rc.list.find(r=>r.seq.length>1);
-  if (topR) F.push({tag:'insight', html:`The most common multi-gate movement is <b>${esc(topR.label)}</b> with ${fmt(topR.n)} objects (${pct(topR.n/Math.max(1,rc.total))} of counted objects).`, act:'Highlight on map', do:`route:${topR.key}`});
-  if (A.uncounted.length && n){ const sh=A.uncounted.length/n; F.push({tag: sh>0.2?'check':'insight', html:`<b>${fmt(A.uncounted.length)} tracks (${pct(sh)})</b> cross none of your gates. ${sh>0.2?'Desire lines may run outside the gated paths. Highlight them to see where they go.':'Coverage of the gates is good.'}`, act:'Highlight uncounted', do:'uncounted'}); }
+  if (topR) F.push({tag:'insight', html:`The most common multi-gate movement is <b>${esc(topR.label)}</b> with ${fmt(topR.n)} objects (${pct(topR.n/Math.max(1,rc.total))} of counted objects).`, act:'Highlight on map', do:`route:${topR.key}`, highlightLabel:topR.label});
+  if (A.uncounted.length && n){ const sh=A.uncounted.length/n; F.push({tag: sh>0.2?'check':'insight', html:`<b>${fmt(A.uncounted.length)} tracks (${pct(sh)})</b> cross none of your gates. ${sh>0.2?'Desire lines may run outside the gated paths. Highlight them to see where they go.':'Coverage of the gates is good.'}`, act:'Highlight uncounted', do:'uncounted', highlightLabel:'crossed no gate'}); }
   for (const {g} of gates){ const rb=st.robust[g.id]; if (rb && rb.spread>0.08) F.push({tag:'check', html:`<b>${esc(g.name)}</b> is sensitive to placement. Moving it 8 px changes its count from ${fmt(rb.lo)} to ${fmt(rb.hi)} (${pct(rb.spread)} range). An end of the gate probably sits inside a busy stream.`, act:'Select gate', do:`selgate:${g.id}`}); }
-  if (A.breaks.length) F.push({tag: A.breaks.length/Math.max(1,n)>0.03?'check':'insight', html:`<b>${fmt(A.breaks.length)} likely track breaks.</b> A track ends and another of the same mode starts within 50 px and 3 s. Occlusion by trees, vehicles or groups splits one object into two, which can double-count it at a gate near the break.`, act:'Show breaks on the map', do:'ends'});
+  if (A.breaks.length) F.push({tag: A.breaks.length/Math.max(1,n)>0.03?'check':'insight', html:`<b>${fmt(A.breaks.length)} likely track breaks.</b> A track ends and another of the same mode starts within 50 px and 3 s. Occlusion by trees, vehicles or groups splits one object into two, which can double-count it at a gate near the break.`, act:'Show breaks on the map', do:'ends', highlightLabel:'either side of a likely break'});
   if (A.short.length) F.push({tag:'check', html:`<b>${fmt(A.short.length)} very short tracks</b> last under 1.5 s or move less than 30 px. They are often detection noise.`, act:'Review in Setup', do:'tab:setup'});
   const sp=gates.filter(x=>x.d.sp.length>5).map(x=>({g:x.g, p85:TB.quantile(x.d.sp,0.85)})).sort((a,b)=>b.p85-a.p85);
   if (sp.length) F.push({tag:'insight', html:`85th percentile crossing speed is highest at <b>${esc(sp[0].g.name)}</b> (${fmt(sp[0].p85,S.calibrated?1:0)} ${esc(S.speedLabel)})${sp.length>1?` and lowest at ${esc(sp[sp.length-1].g.name)} (${fmt(sp[sp.length-1].p85,S.calibrated?1:0)})`:''}.${S.calibrated?'':' Pixel speeds are only comparable between gates at a similar distance from the camera.'}`, act:'Open speeds', do:'tab:speeds'});
@@ -689,7 +706,7 @@ function pInsights(){
   else F.push({tag:'good', html:`No close interactions between ${st.an.pairs==='all'?'objects':'different modes'} under ${st.an.pet} s PET were found in this window.`, do:'tab:safety', act:'Open safety'});
   for (const r of st.proj.regions){ const rs=A.region[r.id]; if (!rs||!rs.visits.length) continue; const stops=rs.visits.filter(v=>v.still>=2); if (stops.length) { const w=stops.map(v=>v.still).sort((a,b)=>a-b); F.push({tag:'insight', html:`In <b>${esc(r.name)}</b>, ${pct(stops.length/rs.visits.length)} of objects stop for 2 s or more. Median wait ${fmt(TB.quantile(w,0.5),1)} s, 85th percentile ${fmt(TB.quantile(w,0.85),1)} s.`, act:'Open regions', do:'tab:regions'}); } }
   if (!st.proj.regions.length) F.push({tag:'insight', html:`Draw a <b>region</b> over a kerb or waiting area to measure how long people wait before crossing.`, act:'Draw a region', do:'tool:region'});
-  h+=`<div class="sec"><h3>Findings</h3><ul class="findings">${F.map(f=>`<li class="finding ${f.do?'click':''}" ${f.do?`data-do="${esc(f.do)}"`:''}><span class="tag ${f.tag}">${{insight:'Insight',check:'Check',good:'Clear',crit:'Safety'}[f.tag]}</span><span>${f.html}${f.act?`<span class="act">${esc(f.act)} →</span>`:''}</span></li>`).join('')}</ul></div>`;
+  h+=`<div class="sec"><h3>Findings</h3><ul class="findings">${F.map(f=>`<li class="finding ${f.do?'click':''}" ${f.do?`data-do="${esc(f.do)}"`:''} ${f.highlightLabel?highlightLabelAttr(f.highlightLabel):''}><span class="tag ${f.tag}">${{insight:'Insight',check:'Check',good:'Clear',crit:'Safety'}[f.tag]}</span><span>${f.html}${f.act?`<span class="act">${esc(f.act)} →</span>`:''}</span></li>`).join('')}</ul></div>`;
   // compute robustness lazily (async)
   queueRobustness();
   return h;
@@ -703,6 +720,49 @@ function routeCounts(){
   const list=[...map.values()].sort((a,b)=>b.n-a.n);
   for (const r of list) r.label = r.seq.map(e=>{ const g=st.proj.gates.find(x=>x.id===e.g); return g? `${g.name} (${dirName(g,e.dir)})`:'?'; }).join(' → ');
   return {list, total};
+}
+
+function movementBreakdowns(){
+  const byClass=new Map(),byInterval=new Map(),sc=TB.clockSec(st.survey.start),I=st.an.interval;
+  const gateLabel=e=>{const g=st.proj.gates.find(x=>x.id===e.g);return g?`${g.name} (${dirName(g,e.dir)})`:'?';};
+  for (const [tr,seq] of A.seqs){
+    if (!A.visibleSet.has(tr)||!seq.length) continue;
+    const track=st.S.tracks[tr],label=seq.map(gateLabel).join(' → ');
+    const ck=seq.map(e=>e.g+':'+e.dir).join('>')+'|'+track.cls;
+    if (!byClass.has(ck)) byClass.set(ck,{key:ck,label,cls:track.cls,n:0,tracks:new Set()});
+    const c=byClass.get(ck);c.n++;c.tracks.add(tr);
+    const first=seq[0],last=seq[seq.length-1],bucket=Math.floor((sc+first.t)/I);
+    const ik=`${bucket}|${first.g}:${first.dir}>${last.g}:${last.dir}`;
+    if (!byInterval.has(ik)) byInterval.set(ik,{key:ik,start:bucket*I,from:gateLabel(first),to:gateLabel(last),n:0,tracks:new Set()});
+    const r=byInterval.get(ik);r.n++;r.tracks.add(tr);
+  }
+  return {
+    byClass:[...byClass.values()].sort((a,b)=>b.n-a.n),
+    byInterval:[...byInterval.values()].sort((a,b)=>a.start-b.start||b.n-a.n)
+  };
+}
+
+function qualityBreakdowns(){
+  const cats=['noGate','entryOnly','exitOnly','complete','ambiguous','unclassified'];
+  const byClass=new Map(),byInterval=new Map(),byShortClass=new Map(),sc=TB.clockSec(st.survey.start),I=st.an.interval;
+  for (const [i,q] of A.quality.byTrack){
+    const tr=st.S.tracks[i], label=st.style.cls[tr.cls].label;
+    if (!byClass.has(tr.cls)) byClass.set(tr.cls,{cls:tr.cls,label,counts:Object.fromEntries(cats.map(k=>[k,0])),short:0});
+    byClass.get(tr.cls).counts[q.category]++;
+    const bucket=Math.floor((sc+tr.t0)/I);
+    if (!byInterval.has(bucket)) byInterval.set(bucket,{start:bucket*I,counts:Object.fromEntries(['noGate','entryOnly','exitOnly','short'].map(k=>[k,0]))});
+    byInterval.get(bucket).counts[q.category]!==undefined&&byInterval.get(bucket).counts[q.category]++;
+    if (q.shortReason){
+      byClass.get(tr.cls).short++;
+      byInterval.get(bucket).counts.short++;
+      if (!byShortClass.has(tr.cls)) byShortClass.set(tr.cls,{cls:tr.cls,label,n:0,duration:[],distance:[],speeds:[],noGate:0,oneGate:0,multipleGates:0,tracks:new Set()});
+      const r=byShortClass.get(tr.cls);r.n++;r.duration.push(q.duration);r.distance.push(q.distancePx);r.tracks.add(i);
+      r.speeds.push(TB.mean(tr.s||[]));
+      if (q.crossingCount===0) r.noGate++; else if (q.crossingCount===1) r.oneGate++; else r.multipleGates++;
+    }
+  }
+  const short=[...byShortClass.values()].map(r=>({...r,medianDuration:TB.quantile(r.duration.sort((a,b)=>a-b),.5),medianDistance:TB.quantile(r.distance.sort((a,b)=>a-b),.5),meanSpeed:TB.mean(r.speeds)}));
+  return {byClass:[...byClass.values()],byInterval:[...byInterval.values()].sort((a,b)=>a.start-b.start),short};
 }
 
 /* --- Counts --- */
@@ -738,23 +798,82 @@ function pCounts(){
 }
 function emptyGates(){ return `<div class="empty"><b>No gates yet</b><span>Gates count every object that crosses them, in both directions. Drag across a path or road with the gate tool.</span><button class="btn primary small" data-do="tool:gate">Draw a gate</button></div>`; }
 
+function qualityReviewKey(q){ return `track:${encodeURIComponent(q.id)}:${q.category}:${q.shortReason||'none'}:${st.an.shortDuration}:${st.an.shortDistance}`; }
+function fragmentReviewKey(c){ return `fragment:${encodeURIComponent(st.S.tracks[c.a].id)}:${encodeURIComponent(st.S.tracks[c.b].id)}`; }
+function reviewButtons(key){
+  const stored=st.proj.qualityReview[key],status=stored==='reviewed'||stored==='dismissed'?stored:'open';
+  if (status==='reviewed'||status==='dismissed') return `<span class="small muted">${status}</span> <button class="btn small ghost" data-quality-review="${esc(key)}" data-review-status="open">Reopen</button>`;
+  return `<button class="btn small" data-quality-review="${esc(key)}" data-review-status="reviewed">Review</button> <button class="btn small ghost" data-quality-review="${esc(key)}" data-review-status="dismissed">Dismiss</button>`;
+}
+
 /* --- Movements (OD) --- */
 function pMovements(){
-  const S=st.S; const gates=st.proj.gates; if (!gates.length) return emptyGates();
+  const S=st.S; const gates=st.proj.gates;
+  const quality=A.quality, categories=[
+    ['complete','Complete entry → exit'],['entryOnly','Entry only'],['exitOnly','Exit only'],
+    ['noGate','No gate crossed'],['ambiguous','Ambiguous sequence'],['unclassified','Unclassified boundary']
+  ];
+  const categoryRows=categories.map(([k,label])=>`<tr class="click" ${highlightLabelAttr(k.replace(/[A-Z]/g,m=>' '+m.toLowerCase()))} data-qcat="${k}"><td class="txt">${label}</td><td>${fmt(quality.categories[k].length)}</td><td>${pct(quality.categories[k].length/Math.max(1,quality.denominator),1)}</td></tr>`).join('');
+  const shortReasons=['duration','distance','duration+distance'].map(reason=>({reason,n:quality.shortPaths.filter(x=>x.shortReason===reason).length}));
+  const unclassifiedDirections=gates.reduce((n,g)=>n+(['entry','exit'].includes(g.roleA)?0:1)+(['entry','exit'].includes(g.roleB)?0:1),0);
+  let h=`<div class="sec"><div class="sec-head"><h3>Movement quality</h3><span class="small muted">${fmt(quality.denominator)} eligible tracks</span></div>
+  <span class="small muted">Classifies observed tracks in the selected time window. Incomplete boundaries can also mean the track starts/ends outside the window or view; these are review flags, not corrected counts.</span>
+  ${unclassifiedDirections?`<div class="note">${fmt(unclassifiedDirections)} gate directions are unclassified. Assign Entry/Exit roles in Setup to identify one-sided movements.</div>`:''}
+  <div class="tbl-wrap"><table><thead><tr><th>Observed category</th><th>Tracks</th><th>Share of eligible tracks</th></tr></thead><tbody>${categoryRows}</tbody></table></div></div>
+  `;
+  const qb=qualityBreakdowns();
+  h+=`<details class="sec"><summary class="small" style="cursor:pointer">Breakdowns by mode and first-seen interval</summary>
+  <h3>Observed movement categories by mode</h3><div class="tbl-wrap"><table><thead><tr><th>Mode</th><th>No gate</th><th>Entry only</th><th>Exit only</th><th>Complete</th><th>Ambiguous</th><th>Unclassified</th><th>Short</th></tr></thead><tbody>
+  ${qb.byClass.map(r=>`<tr><td class="txt">${esc(r.label)}</td>${['noGate','entryOnly','exitOnly','complete','ambiguous','unclassified'].map(k=>`<td>${fmt(r.counts[k])}</td>`).join('')}<td>${fmt(r.short)}</td></tr>`).join('')}
+  </tbody></table></div>
+  <h3>Incomplete tracks and short paths by first-seen interval (${fmt(st.an.interval/60)} min)</h3><div class="tbl-wrap" style="max-height:260px;overflow:auto"><table><thead><tr><th>Interval</th><th>No gate</th><th>Entry only</th><th>Exit only</th><th>Short paths</th></tr></thead><tbody>
+  ${qb.byInterval.map(r=>`<tr><td class="num">${TB.fmtClock(r.start)}</td><td>${fmt(r.counts.noGate)}</td><td>${fmt(r.counts.entryOnly)}</td><td>${fmt(r.counts.exitOnly)}</td><td>${fmt(r.counts.short)}</td></tr>`).join('')}
+  </tbody></table></div>
+  <h3>Short paths by mode</h3><div class="tbl-wrap"><table><thead><tr><th>Mode</th><th>Tracks</th><th>Median duration [s]</th><th>Median length [px]</th><th>0 crossings</th><th>1 crossing</th><th>2+ crossings</th><th>Mean speed [${esc(S.speedLabel)}]</th></tr></thead><tbody>
+  ${qb.short.map(r=>`<tr class="click" ${highlightLabelAttr(st.style.cls[r.cls].label+' short paths')} data-short-class="${esc(r.cls)}"><td class="txt">${esc(r.label)}</td><td>${fmt(r.n)}</td><td>${fmt(r.medianDuration,2)}</td><td>${fmt(r.medianDistance,1)}</td><td>${fmt(r.noGate)}</td><td>${fmt(r.oneGate)}</td><td>${fmt(r.multipleGates)}</td><td>${fmt(r.meanSpeed,1)}</td></tr>`).join('')}
+  </tbody></table></div></details>`;
+  const qaFindings=[...quality.byTrack.values()].filter(q=>q.category!=='complete'||q.shortReason).slice(0,100);
+  const candidateByA=new Map(A.fragments.filter(c=>c.rank===1).map(c=>[c.a,c]));
+  h+=`<details class="sec"><summary class="small" style="cursor:pointer">Review track-level findings (${fmt([...quality.byTrack.values()].filter(q=>q.category!=='complete'||q.shortReason).length)}; showing up to 100)</summary>
+  <div class="tbl-wrap" style="max-height:380px;overflow:auto"><table><thead><tr><th>Category</th><th>Track</th><th>Mode</th><th>First seen</th><th>Duration [s]</th><th>Length [px]</th><th>Gate crossings</th><th>Short reason</th><th>Boundary evidence</th><th>Candidate link</th><th>Review</th></tr></thead><tbody>
+  ${qaFindings.map(q=>{const tr=S.tracks[q.tr],seq=(A.seqs.get(q.tr)||[]).map(e=>{const g=gates.find(x=>x.id===e.g);return g?`${g.name} (${dirName(g,e.dir)})`:'';}).join(' → '),candidate=candidateByA.get(q.tr),key=qualityReviewKey(q);
+    const boundary=[];if(q.outsideWindowCrossings)boundary.push(`${q.outsideWindowCrossings} crossing${q.outsideWindowCrossings===1?'':'s'} outside window`);if(q.startsAtDataExtent)boundary.push('starts at earliest observed time');if(q.endsAtDataExtent)boundary.push('ends at latest observed time');if(q.startsAtFrameEdge)boundary.push('starts at frame edge');if(q.endsAtFrameEdge)boundary.push('ends at frame edge');
+    return `<tr><td>${esc(q.category.replace(/[A-Z]/g,m=>' '+m.toLowerCase()))}</td><td><button class="btn small ghost" ${highlightLabelAttr('track '+q.id)} data-qtrack="${q.tr}">${esc(q.id)}</button></td><td>${esc(st.style.cls[q.cls].label)}</td><td>${TB.fmtClock(TB.clockSec(st.survey.start)+tr.t0,true)}</td><td>${fmt(q.duration,2)}</td><td>${fmt(q.distancePx,1)}</td><td title="${esc(seq)}">${fmt(q.crossingCount)}</td><td>${q.shortReason||'—'}</td><td>${esc(boundary.join('; ')||'—')}</td><td>${candidate?`${esc(S.tracks[candidate.b].id)} · ${pct(candidate.score)}`:'—'}</td><td>${reviewButtons(key)}</td></tr>`;}).join('')}
+  </tbody></table></div><span class="small muted">Review state is saved with the project. Earliest/latest observed times are not verified video boundaries. A candidate link is heuristic evidence, not a confirmed track merge.</span></details>`;
+  h+=`<div class="sec"><div class="sec-head"><h3>Short paths</h3><span class="small muted">${fmt(quality.shortPaths.length)} flagged · overlapping QA flag</span></div>
+  <span class="small muted">Thresholds are set in Setup. Distance is measured in image pixels and is camera-dependent.</span>
+  <div class="tbl-wrap"><table><thead><tr><th>Reason</th><th>Tracks</th><th>Share</th><th></th></tr></thead><tbody>
+  ${shortReasons.map(x=>`<tr><td class="txt">${x.reason==='duration+distance'?'Both thresholds':x.reason==='duration'?'Duration only':'Distance only'}</td><td>${fmt(x.n)}</td><td>${pct(x.n/Math.max(1,quality.denominator),1)}</td><td><button class="btn small" ${highlightLabelAttr(x.reason.replace('+',' and ')+' short paths')} data-short="${x.reason}" ${x.n?'':'disabled'}>Highlight</button></td></tr>`).join('')}
+  </tbody></table></div></div>`;
+  if (!gates.length) return h+emptyGates();
   const M={}; const cellTracks={}; let none=0;
-  const idx=Object.fromEntries(gates.map((g,i)=>[g.id,i]));
   for (const [tr,seq] of A.seqs){ if (!A.visibleSet.has(tr)||!seq.length) continue; const o=seq[0].g, d=seq[seq.length-1].g; const k=o+'>'+d; M[k]=(M[k]||0)+1; (cellTracks[k]=cellTracks[k]||new Set()).add(tr); }
   window.__cellTracks=cellTracks;
   let mx=1; Object.values(M).forEach(v=>mx=Math.max(mx,v));
   const shade=v=> v? `background:${rgba(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#c94a12', 0.08+0.55*v/mx)}`:'';
-  let h=`<div class="sec"><div class="sec-head"><h3>Origin–destination</h3><span class="small muted">first gate → last gate crossed</span></div>
+  h+=`<div class="sec"><div class="sec-head"><h3>Origin–destination</h3><span class="small muted">first gate → last gate crossed</span></div>
   <div class="tbl-wrap"><table class="od"><thead><tr><th>From \\ To</th>${gates.map((g,i)=>`<th title="${esc(g.name)}">${i+1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-  ${gates.map((o,oi)=>{ let rs=0; const cells=gates.map(d=>{ const v=M[o.id+'>'+d.id]||0; rs+=v; return `<td class="cell" style="${shade(v)}" data-od="${o.id}>${d.id}" title="${esc(o.name)} → ${esc(d.name)}${o.id===d.id?' (only this gate)':''}">${v?fmt(v):'·'}</td>`; }).join(''); return `<tr><td class="txt" style="white-space:normal"><span class="num muted">${oi+1}</span> ${esc(o.name)}</td>${cells}<td><b>${fmt(rs)}</b></td></tr>`; }).join('')}
+  ${gates.map((o,oi)=>{ let rs=0; const cells=gates.map(d=>{ const v=M[o.id+'>'+d.id]||0; rs+=v; return `<td class="cell" ${highlightLabelAttr(o.id===d.id?`only ${o.name}`:`${o.name} → ${d.name}`)} style="${shade(v)}" data-od="${o.id}>${d.id}" title="${esc(o.name)} → ${esc(d.name)}${o.id===d.id?' (only this gate)':''}">${v?fmt(v):'·'}</td>`; }).join(''); return `<tr><td class="txt" style="white-space:normal"><span class="num muted">${oi+1}</span> ${esc(o.name)}</td>${cells}<td><b>${fmt(rs)}</b></td></tr>`; }).join('')}
   </tbody></table></div><span class="small muted">The diagonal holds objects that crossed only that gate. Click a cell to highlight its tracks.</span></div>`;
   const rc=routeCounts(); window.__routes=rc;
   h+=`<div class="sec"><h3>Routes by direction</h3><div class="tbl-wrap" style="max-height:360px;overflow:auto"><table><thead><tr><th>Sequence of gates</th><th>Objects</th><th>Share</th></tr></thead><tbody>
-  ${rc.list.slice(0,40).map(r=>`<tr class="click" data-route="${esc(r.key)}"><td class="txt" style="white-space:normal">${esc(r.label)}</td><td>${fmt(r.n)}</td><td>${pct(r.n/Math.max(1,rc.total),1)}</td></tr>`).join('')}
-  <tr class="click" data-do="uncounted"><td class="txt muted">Crossed no gate</td><td>${fmt(A.uncounted.length)}</td><td>—</td></tr></tbody></table></div></div>`;
+  ${rc.list.slice(0,40).map(r=>`<tr class="click" ${highlightLabelAttr(r.label)} data-route="${esc(r.key)}"><td class="txt" style="white-space:normal">${esc(r.label)}</td><td>${fmt(r.n)}</td><td>${pct(r.n/Math.max(1,rc.total),1)}</td></tr>`).join('')}
+  <tr class="click" ${highlightLabelAttr('crossed no gate')} data-do="uncounted"><td class="txt muted">Crossed no gate</td><td>${fmt(A.uncounted.length)}</td><td>—</td></tr></tbody></table></div></div>`;
+  const breakdowns=movementBreakdowns(),movementTotal=Math.max(1,rc.total);
+  window.__movementBreakdowns=breakdowns;
+  h+=`<details class="sec"><summary class="small" style="cursor:pointer">Movement breakdowns by class and time</summary>
+  <h3>Route by class</h3><div class="tbl-wrap" style="max-height:280px;overflow:auto"><table><thead><tr><th>Route</th><th>Mode</th><th>Tracks</th><th>Share of gate-crossing tracks</th></tr></thead><tbody>
+  ${breakdowns.byClass.slice(0,100).map(r=>`<tr class="click" ${highlightLabelAttr(r.label+' · '+st.style.cls[r.cls].label)} data-route-class="${esc(r.key)}"><td class="txt">${esc(r.label)}</td><td>${esc(st.style.cls[r.cls].label)}</td><td>${fmt(r.n)}</td><td>${pct(r.n/movementTotal,1)}</td></tr>`).join('')}
+  </tbody></table></div>
+  <h3>First-to-last movement by interval (${fmt(st.an.interval/60)} min)</h3><div class="tbl-wrap" style="max-height:280px;overflow:auto"><table><thead><tr><th>Interval</th><th>From</th><th>To</th><th>Tracks</th></tr></thead><tbody>
+  ${breakdowns.byInterval.slice(0,200).map(r=>`<tr class="click" ${highlightLabelAttr(`${r.from} → ${r.to} · ${TB.fmtClock(r.start)}`)} data-movement-interval="${esc(r.key)}"><td class="num">${TB.fmtClock(r.start)}</td><td class="txt">${esc(r.from)}</td><td class="txt">${esc(r.to)}</td><td>${fmt(r.n)}</td></tr>`).join('')}
+  </tbody></table></div></details>`;
+  const fragmentRows=A.fragments.slice().sort((a,b)=>b.score-a.score).slice(0,80);
+  h+=`<div class="sec"><div class="sec-head"><h3>Candidate track fragments</h3><span class="small muted">${fmt(A.fragments.length)} nearby same-mode candidates</span></div>
+  <span class="small muted">Heuristic ranking from endpoint distance, time gap and heading continuity—not a probability or automatic correction. Click to inspect both tracks.</span>
+  ${fragmentRows.length?`<div class="tbl-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Track A → B</th><th>Gap</th><th>Distance</th><th>Heading</th><th>Score</th><th>Candidate movement</th><th>Review</th></tr></thead><tbody>
+  ${fragmentRows.map(c=>`<tr class="click" ${highlightLabelAttr(c.reconstructed?`${c.fromGate} → ${c.toGate} candidate fragment movement`:'candidate fragment link')} data-fragment="${c.a}:${c.b}"><td>${esc(S.tracks[c.a].id)} → ${esc(S.tracks[c.b].id)}${c.rank>1?` · #${c.rank}`:''}</td><td>${fmt(c.gap,2)} s</td><td>${fmt(c.distancePx,1)} px</td><td>${c.headingAgreement==null?'—':fmt(c.headingAgreement,2)}</td><td>${pct(c.score,0)}</td><td class="txt">${c.reconstructed?`${esc(c.fromGate)} → ${esc(c.toGate)}`:'Unclassified'}</td><td>${reviewButtons(fragmentReviewKey(c))}</td></tr>`).join('')}
+  </tbody></table></div>`:'<span class="small muted">No nearby same-mode track fragments found in the current window.</span>'}</div>`;
   return h;
 }
 const short = s => s.length>14 ? s.slice(0,13)+'…' : s;
@@ -793,7 +912,7 @@ function pRegions(){
   const sc=TB.clockSec(st.survey.start);
   for (const r of st.proj.regions){
     const rs=A.region[r.id]; const sel=st.sel&&st.sel.id===r.id;
-    h+=`<div class="item ${sel?'sel':''}"><div class="item-head"><input class="inp" data-rname="${r.id}" value="${esc(r.name)}" aria-label="Region name"><button class="btn small ghost" data-hlregion="${r.id}" title="Highlight objects that entered">Highlight</button><button class="btn small ghost" data-delregion="${r.id}" aria-label="Delete region">Delete</button></div>`;
+    h+=`<div class="item ${sel?'sel':''}"><div class="item-head"><input class="inp" data-rname="${r.id}" value="${esc(r.name)}" aria-label="Region name"><button class="btn small ghost" ${highlightLabelAttr('entered '+r.name)} data-hlregion="${r.id}" title="Highlight objects that entered">Highlight</button><button class="btn small ghost" data-delregion="${r.id}" aria-label="Delete region">Delete</button></div>`;
     if (!rs||!rs.visits.length){ h+=`<span class="small muted">No objects entered this region in the window.</span></div>`; continue; }
     const v=rs.visits; const dw=v.map(x=>x.dwell).sort((a,b)=>a-b); const stops=v.filter(x=>x.still>=2); const ws=stops.map(x=>x.still).sort((a,b)=>a-b);
     const byC={}; v.forEach(x=>byC[x.cls]=(byC[x.cls]||0)+1);
@@ -817,7 +936,7 @@ function pSafety(){
   h+=`<div class="kpis"><div class="kpi"><span class="k">Interactions</span><span class="v">${fmt(L.length)}</span><span class="s">PET under ${st.an.pet} s</span></div><div class="kpi"><span class="k">Under 1 s</span><span class="v" style="color:${hi?'var(--crit)':'inherit'}">${fmt(hi)}</span><span class="s">closest encounters</span></div></div>`;
   if (!L.length) return h+`<div class="empty"><b>No interactions found</b><span>${st.an.pairs==='mixed'?'No pedestrian crossed paths with a cyclist or vehicle this closely. Switch to all pairs to include pedestrian–pedestrian encounters.':'Nothing came this close in the selected window.'}</span></div>`;
   h+=`<div class="sec"><h3>Events</h3><div class="tbl-wrap" style="max-height:420px;overflow:auto"><table><thead><tr><th>Time</th><th>First → second</th><th>PET</th><th>Angle</th></tr></thead><tbody>
-  ${L.slice(0,200).map((x,i)=>`<tr class="click" data-inter="${i}"><td class="num">${TB.fmtClock(sc+x.t,true)}</td><td class="txt">${esc(st.style.cls[x.first].label)} → ${esc(st.style.cls[x.second].label)}</td><td style="color:${x.pet<1?'var(--crit)':'inherit'}">${x.pet.toFixed(2)} s</td><td>${Math.round(x.angle)}°</td></tr>`).join('')}
+  ${L.slice(0,200).map((x,i)=>`<tr class="click" ${highlightLabelAttr(`${st.style.cls[x.first].label} and ${st.style.cls[x.second].label}, PET ${x.pet.toFixed(2)} s`)} data-inter="${i}"><td class="num">${TB.fmtClock(sc+x.t,true)}</td><td class="txt">${esc(st.style.cls[x.first].label)} → ${esc(st.style.cls[x.second].label)}</td><td style="color:${x.pet<1?'var(--crit)':'inherit'}">${x.pet.toFixed(2)} s</td><td>${Math.round(x.angle)}°</td></tr>`).join('')}
   </tbody></table></div><span class="small muted">Click an event to jump to it and replay.</span></div>`;
   return h;
 }
@@ -837,8 +956,11 @@ function pSetup(){
     const d=A.gate[g.id]||{a:0,b:0,n:0}; const rb=st.robust[g.id]; const D=gateDirs(g); const sel=st.sel&&st.sel.id===g.id;
     h+=`<div class="item ${sel?'sel':''}" data-gitem="${g.id}"><div class="item-head"><input class="inp" data-gname="${g.id}" value="${esc(g.name)}" aria-label="Gate name"><span class="badge n">${fmt(d.n)}</span><button class="btn small ghost" data-delgate="${g.id}">Delete</button></div>
     <div class="row2"><label class="field"><span>Direction ${D.gA}</span><input class="inp" data-gdir="${g.id}:A" value="${esc(g.dirA)}" placeholder="e.g. Northbound"></label><label class="field"><span>Direction ${D.gB}</span><input class="inp" data-gdir="${g.id}:B" value="${esc(g.dirB)}" placeholder="e.g. Southbound"></label></div>
+    <div class="row2"><label class="field"><span>${esc(D.gA)} role</span><select class="inp" data-grole="${g.id}:A">${[['unclassified','Unclassified'],['entry','Entry'],['exit','Exit']].map(([v,l])=>`<option value="${v}" ${(g.roleA||'unclassified')===v?'selected':''}>${l}</option>`).join('')}</select></label><label class="field"><span>${esc(D.gB)} role</span><select class="inp" data-grole="${g.id}:B">${[['unclassified','Unclassified'],['entry','Entry'],['exit','Exit']].map(([v,l])=>`<option value="${v}" ${(g.roleB||'unclassified')===v?'selected':''}>${l}</option>`).join('')}</select></label></div>
     <div class="small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${rb? (rb.spread>0.08? `<span class="badge warn">Sensitive</span> An 8 px shift gives ${fmt(rb.lo)}–${fmt(rb.hi)}` : `<span class="badge ok">Stable</span> An 8 px shift gives ${fmt(rb.lo)}–${fmt(rb.hi)}`) : '<span class="muted">Checking placement…</span>'}<button class="btn small ghost" data-flipgate="${g.id}" title="Swap the two directions">Swap directions</button></div></div>`;
   }
+  const unclassifiedDirections=st.proj.gates.reduce((n,g)=>n+(['entry','exit'].includes(g.roleA)?0:1)+(['entry','exit'].includes(g.roleB)?0:1),0);
+  if (st.proj.gates.length) h+=`<span class="small muted">${fmt(unclassifiedDirections)} gate directions are unclassified. Set entry/exit roles to analyze incomplete movements.</span>`;
   h+=`</div>`;
   if (st.proj.gates.length) h+=`<details class="sec"><summary class="small" style="cursor:pointer">Gates for Power Query</summary>
     <textarea class="inp mono" id="pqGates" rows="5" readonly style="font-size:11px">${esc(JSON.stringify(gatesForPQ()))}</textarea>
@@ -852,11 +974,24 @@ function pSetup(){
     h+=`<div class="item ${sel?'sel':''}"><div class="item-head"><label class="field" style="flex:1"><span>Length in metres (${fmt(L)} px drawn)</span><input class="inp" type="number" min="0" step="0.1" data-refm="${r.id}" value="${r.m??''}" placeholder="e.g. 3.5"></label><button class="btn small ghost" data-delref="${r.id}">Delete</button></div>${r.m? `<span class="small muted">${fmt(r.m/L*100,2)} cm per pixel here</span>`:''}</div>`; }
   h+=`</div>`;
   // data quality
-  h+=`<div class="sec"><h3>Data quality</h3><div class="tbl-wrap"><table><tbody>
-  <tr><td class="txt">Very short tracks (under 1.5 s or 30 px)</td><td>${fmt(A.short.length)}</td><td><button class="btn small" data-do="exshort" ${A.short.length?'':'disabled'}>Exclude</button></td></tr>
-  <tr><td class="txt">Likely track breaks (new track within 3 s and 50 px)</td><td>${fmt(A.breaks.length)}</td><td><button class="btn small" data-do="hlfrag" ${A.breaks.length?'':'disabled'}>Highlight</button></td></tr>
-  <tr><td class="txt">Excluded by you</td><td>${fmt(st.proj.excluded.length)}</td><td><button class="btn small" data-do="restore" ${st.proj.excluded.length?'':'disabled'}>Restore all</button></td></tr>
-  </tbody></table></div><span class="small muted">Click any track on the map to inspect or exclude it. Exclusions are saved with the project.</span></div>`;
+  h+=`<div class="sec"><h3>Data quality</h3>
+  <div class="row2"><label class="field"><span>Shorter than (s)</span><input class="inp" id="shortDur" type="number" min="0" step="0.1" value="${st.an.shortDuration}"></label><label class="field"><span>Shorter than (px)</span><input class="inp" id="shortDist" type="number" min="0" step="1" value="${st.an.shortDistance}"></label></div>
+  <span class="small muted">A track is flagged when duration or path length is below its threshold. Pixel length depends on camera scale.</span>
+  ${(()=>{
+    const qualityRow=(label,count,actions)=>`<div class="quality-row" role="row"><div class="quality-label" role="rowheader">${label}</div><div class="quality-count" role="cell">${count}</div><div class="qa-actions" role="cell"><div class="qa-action-list">${actions}</div></div></div>`;
+    return `<div class="quality-list" role="table" aria-label="Data quality counts and actions">
+    ${qualityRow('Tracks crossing no gate',fmt(A.quality.categories.noGate.length),`<button class="btn small" ${highlightLabelAttr('no gate')} data-qcat="noGate" ${A.quality.categories.noGate.length?'':'disabled'}>Highlight</button>`)}
+    ${qualityRow('Entry only',fmt(A.quality.categories.entryOnly.length),`<button class="btn small" ${highlightLabelAttr('entry only')} data-qcat="entryOnly" ${A.quality.categories.entryOnly.length?'':'disabled'}>Highlight</button>`)}
+    ${qualityRow('Exit only',fmt(A.quality.categories.exitOnly.length),`<button class="btn small" ${highlightLabelAttr('exit only')} data-qcat="exitOnly" ${A.quality.categories.exitOnly.length?'':'disabled'}>Highlight</button>`)}
+    ${qualityRow('Ambiguous or unclassified boundary',fmt(A.quality.categories.ambiguous.length+A.quality.categories.unclassified.length),`<button class="btn small" ${highlightLabelAttr('ambiguous')} data-qcat="ambiguous" ${A.quality.categories.ambiguous.length?'':'disabled'}>Ambiguous</button><button class="btn small" ${highlightLabelAttr('unclassified')} data-qcat="unclassified" ${A.quality.categories.unclassified.length?'':'disabled'}>Unclassified</button>`)}
+    ${qualityRow('Short paths · either threshold',`${fmt(A.shortPaths.length)} (${pct(A.shortPaths.length/Math.max(1,A.visible.length))})`,`<button class="btn small" ${highlightLabelAttr('short paths')} data-do="hlshort" ${A.short.length?'':'disabled'}>Highlight</button><button class="btn small" data-do="exshort" ${A.short.length?'':'disabled'}>Exclude</button>`)}
+    ${qualityRow('Duration only',fmt(A.shortPaths.filter(x=>x.shortReason==='duration').length),`<button class="btn small" ${highlightLabelAttr('duration short paths')} data-short="duration" ${A.shortPaths.some(x=>x.shortReason==='duration')?'':'disabled'}>Highlight</button>`)}
+    ${qualityRow('Distance only',fmt(A.shortPaths.filter(x=>x.shortReason==='distance').length),`<button class="btn small" ${highlightLabelAttr('distance short paths')} data-short="distance" ${A.shortPaths.some(x=>x.shortReason==='distance')?'':'disabled'}>Highlight</button>`)}
+    ${qualityRow('Both thresholds',fmt(A.shortPaths.filter(x=>x.shortReason==='duration+distance').length),`<button class="btn small" ${highlightLabelAttr('duration and distance short paths')} data-short="duration+distance" ${A.shortPaths.some(x=>x.shortReason==='duration+distance')?'':'disabled'}>Highlight</button>`)}
+    ${qualityRow('Likely track breaks (new track within 3 s and 50 px)',fmt(A.breaks.length),`<button class="btn small" ${highlightLabelAttr('either side of a likely break')} data-do="hlfrag" ${A.breaks.length?'':'disabled'}>Highlight</button>`)}
+    ${qualityRow('Excluded by you',fmt(st.proj.excluded.length),`<button class="btn small" data-do="restore" ${st.proj.excluded.length?'':'disabled'}>Restore all</button>`)}
+    </div>`;
+  })()}<span class="small muted">Short paths may be valid brief movements or fragments, not just noise. Click any track on the map to inspect or exclude it. Exclusions are saved with the project.</span></div>`;
   queueRobustness();
   h+=`<div class="sec"><h3>Project</h3><div class="ctrls"><button class="btn small" data-export="json">Save project file</button><button class="btn small" data-open="proj">Open project file</button></div><span class="small muted">Gates, regions, scale and exclusions also save automatically in this browser for this survey file.</span></div>`;
   return h;
@@ -889,6 +1024,14 @@ pb.addEventListener('click', e=>{
   const doEl=t.closest('[data-do]'); if (doEl){ runDo(doEl.dataset.do); return; }
   const cm=t.closest('[data-cm]'); if (cm){ st.an.countMode=cm.dataset.cm; persist(); analyse(); renderPanel(); requestRender(true); return; }
   const cg=t.closest('[data-cgate]'); if (cg){ st.countGate=cg.dataset.cgate; renderPanel(); return; }
+  const qc=t.closest('[data-qcat]'); if (qc){ const ids=A.quality.categories[qc.dataset.qcat]||[]; highlight(new Set(ids), qc.dataset.qcat.replace(/[A-Z]/g,m=>' '+m.toLowerCase())); return; }
+  const sh=t.closest('[data-short]'); if (sh){ highlight(new Set(A.shortPaths.filter(x=>x.shortReason===sh.dataset.short).map(x=>x.tr)), sh.dataset.short.replace('+',' and ')+' short paths'); return; }
+  const sc=t.closest('[data-short-class]'); if (sc){ highlight(new Set(A.shortPaths.filter(x=>x.cls===sc.dataset.shortClass).map(x=>x.tr)),st.style.cls[sc.dataset.shortClass].label+' short paths'); return; }
+  const qr=t.closest('[data-quality-review]'); if (qr){ snapshot(); if (qr.dataset.reviewStatus==='open') delete st.proj.qualityReview[qr.dataset.qualityReview]; else st.proj.qualityReview[qr.dataset.qualityReview]=qr.dataset.reviewStatus; persist(); renderPanel(); return; }
+  const fr=t.closest('[data-fragment]'); if (fr){ const [a,b]=fr.dataset.fragment.split(':').map(Number); const c=A.fragments.find(x=>x.a===a&&x.b===b); if (c) highlight(new Set([c.a,c.b]), c.reconstructed?`${c.fromGate} → ${c.toGate} candidate fragment movement`:'candidate fragment link'); return; }
+  const rc=t.closest('[data-route-class]'); if (rc){ const r=window.__movementBreakdowns.byClass.find(x=>x.key===rc.dataset.routeClass); if (r) highlight(r.tracks,r.label+' · '+st.style.cls[r.cls].label); return; }
+  const mi=t.closest('[data-movement-interval]'); if (mi){ const r=window.__movementBreakdowns.byInterval.find(x=>x.key===mi.dataset.movementInterval); if (r) highlight(r.tracks,`${r.from} → ${r.to} · ${TB.fmtClock(r.start)}`); return; }
+  const qt=t.closest('[data-qtrack]'); if (qt){ const i=+qt.dataset.qtrack; highlight(new Set([i]),'track '+st.S.tracks[i].id); return; }
   const od=t.closest('[data-od]'); if (od){ const set=window.__cellTracks[od.dataset.od]; const [o,d]=od.dataset.od.split('>'); const go=st.proj.gates.find(g=>g.id===o), gd=st.proj.gates.find(g=>g.id===d); if (set) highlight(set, o===d? `only ${go.name}` : `${go.name} → ${gd.name}`); return; }
   const rt=t.closest('[data-route]'); if (rt){ const r=window.__routes.list.find(x=>x.key===rt.dataset.route); if (r) highlight(r.tracks, r.label); return; }
   const it=t.closest('[data-inter]'); if (it){ const x=A.inter[+it.dataset.inter]; jumpInteraction(x); return; }
@@ -896,8 +1039,8 @@ pb.addEventListener('click', e=>{
   const dr=t.closest('[data-delref]'); if (dr){ st.sel={type:'ref',id:dr.dataset.delref}; deleteSel(); return; }
   const dre=t.closest('[data-delregion]'); if (dre){ st.sel={type:'region',id:dre.dataset.delregion}; deleteSel(); return; }
   const hr=t.closest('[data-hlregion]'); if (hr){ const rs=A.region[hr.dataset.hlregion]; const r=st.proj.regions.find(x=>x.id===hr.dataset.hlregion); if (rs) highlight(new Set(rs.visits.map(v=>v.tr)), 'entered '+r.name); return; }
-  const fg=t.closest('[data-flipgate]'); if (fg){ snapshot(); const g=st.proj.gates.find(x=>x.id===fg.dataset.flipgate); [g.ax,g.ay,g.bx,g.by]=[g.bx,g.by,g.ax,g.ay]; [g.dirA,g.dirB]=[g.dirB,g.dirA]; projChanged(true); return; }
-  const gi=t.closest('[data-gitem]'); if (gi && !t.closest('input,button')){ st.sel={type:'gate',id:gi.dataset.gitem}; renderPanel(); requestRender(); return; }
+  const fg=t.closest('[data-flipgate]'); if (fg){ snapshot(); const g=st.proj.gates.find(x=>x.id===fg.dataset.flipgate); [g.ax,g.ay,g.bx,g.by]=[g.bx,g.by,g.ax,g.ay]; [g.dirA,g.dirB]=[g.dirB,g.dirA]; [g.roleA,g.roleB]=[g.roleB,g.roleA]; projChanged(true); return; }
+  const gi=t.closest('[data-gitem]'); if (gi && !t.closest('input,button,select,textarea')){ st.sel={type:'gate',id:gi.dataset.gitem}; renderPanel(); requestRender(); return; }
   const ts=t.closest('[data-theme-set]'); if (ts){ st.style.theme=ts.dataset.themeSet; applyTheme(); persist(); renderPanel(); return; }
   const cb=t.closest('[data-colby]'); if (cb){ st.style.colourBy=cb.dataset.colby; persist(); renderPanel(); requestRender(true); return; }
   const op=t.closest('[data-open]'); if (op){ openWhat(op.dataset.open); return; }
@@ -907,11 +1050,14 @@ pb.addEventListener('change', e=>{
   const t=e.target;
   if (t.id==='cGate'){ st.countGate=t.value; renderPanel(); }
   else if (t.id==='cInt'){ st.an.interval=+t.value; persist(); renderPanel(); }
+  else if (t.id==='shortDur'){ const value=t.value.trim(); st.an.shortDuration=value&&Number.isFinite(+value)?Math.max(0,+value):1.5; persist(); analyse(); renderPanel(); }
+  else if (t.id==='shortDist'){ const value=t.value.trim(); st.an.shortDistance=value&&Number.isFinite(+value)?Math.max(0,+value):30; persist(); analyse(); renderPanel(); }
   else if (t.id==='sGate'){ st.speedGate=t.value; renderPanel(); }
   else if (t.id==='petIn'){ st.an.pet=+t.value; persist(); analyse(); renderPanel(); requestRender(); }
   else if (t.id==='pairIn'){ st.an.pairs=t.value; persist(); analyse(); renderPanel(); requestRender(); }
   else if (t.id==='stillIn'){ st.an.still=t.value===''?null:+t.value; persist(); analyse(); renderPanel(); }
   else if (t.id==='minScore'){ st.an.minScore=+t.value||0; persist(); analyse(); renderPanel(); requestRender(true); drawTimeline(); }
+  else if (t.dataset.grole){ snapshot(); const [id,w]=t.dataset.grole.split(':'); const g=st.proj.gates.find(x=>x.id===id); if (g){g['role'+w]=t.value;projChanged(false);} }
   else if (t.dataset.sv){ st.survey[t.dataset.sv]=t.value; persist(); buildChrome(); analyse(); renderPanel(); drawTimeline(); }
   else if (t.dataset.refm){ snapshot(); const r=st.proj.refs.find(x=>x.id===t.dataset.refm); r.m=t.value===''?null:+t.value; projChanged(true); if (r.m) toast('Scale set. Speeds now in km/h and distances in metres.'); }
   else if (t.dataset.ccol){ st.style.cls[t.dataset.ccol].colour=t.value; styleChanged(); }
@@ -931,10 +1077,11 @@ pb.addEventListener('input', e=>{
   if (t.dataset.rname){ const r=st.proj.regions.find(x=>x.id===t.dataset.rname); r.name=t.value; persist(); requestRender(); }
 });
 function styleChanged(re){ persist(); if (re){ analyse(); drawTimeline(); } renderModeChips(); renderPanel(); requestRender(true); drawTimeline(); }
-function gatesForPQ(){ return st.proj.gates.map(g=>({name:g.name, ax:+g.ax.toFixed(2), ay:+g.ay.toFixed(2), bx:+g.bx.toFixed(2), by:+g.by.toFixed(2), dirA:dirName(g,1), dirB:dirName(g,2)})); }
+function gatesForPQ(){ const role=r=>r==='entry'?'Entry':r==='exit'?'Exit':'Unclassified'; return st.proj.gates.map(g=>({name:g.name, ax:+g.ax.toFixed(2), ay:+g.ay.toFixed(2), bx:+g.bx.toFixed(2), by:+g.by.toFixed(2), dirA:dirName(g,1), dirB:dirName(g,2), roleA:role(g.roleA), roleB:role(g.roleB)})); }
 function runDo(d){
   const [k,v]=d.split(/:(.*)/);
-  if (k==='tool') setTool(v);
+  if (k==='clearhl') highlight(null,'');
+  else if (k==='tool') setTool(v);
   else if (k==='tab') setTab(v);
   else if (k==='gate'){ st.countGate=v; setTab('counts'); }
   else if (k==='selgate'){ st.sel={type:'gate',id:v}; setTab('setup'); requestRender(); }
@@ -942,6 +1089,7 @@ function runDo(d){
   else if (k==='uncounted') highlight(new Set(A.uncounted), 'crossed no gate');
   else if (k==='ends'){ st.layers.ends=true; if (A.breaks.length) highlight(A.breakSet,'either side of a likely break'); document.querySelectorAll('#layerGrp .tog').forEach(x=>x.setAttribute('aria-pressed', st.layers[x.dataset.layer])); requestRender(true); renderLegend(); }
   else if (k==='hlfrag') highlight(A.breakSet, 'either side of a likely break');
+  else if (k==='hlshort') highlight(new Set(A.short), 'short paths');
   else if (k==='exshort'){ snapshot(); const ex=new Set(st.proj.excluded); A.short.forEach(i=>ex.add(st.S.tracks[i].id)); st.proj.excluded=[...ex]; projChanged(false); drawTimeline(); renderModeChips(); toast(`Excluded ${fmt(A.short.length)} short tracks`); }
   else if (k==='restore'){ snapshot(); st.proj.excluded=[]; projChanged(false); drawTimeline(); renderModeChips(); }
   else if (k==='copygates'){ const ta=$('#pqGates'); const txt=ta?ta.value:JSON.stringify(gatesForPQ());
@@ -994,7 +1142,7 @@ function readProjText(t){
   try{
     if (!st.S) throw new Error('Open a trajectory CSV first, then open the project to apply its gates.');
     const p=JSON.parse(t); if (!p.proj) throw new Error('This is not a TrackBench project file');
-    snapshot(); st.proj=Object.assign({gates:[],regions:[],refs:[],excluded:[]}, p.proj);
+    snapshot(); st.proj=Object.assign({gates:[],regions:[],refs:[],excluded:[],qualityReview:{}}, p.proj); st.proj.qualityReview=st.proj.qualityReview||{};
     if (p.style) st.style=Object.assign(DEFAULT_STYLE(), p.style, {cls:Object.assign({}, st.style.cls, p.style.cls||{})});
     if (p.analysis) st.an=Object.assign(DEFAULT_ANALYSIS(), p.analysis);
     if (p.survey && p.survey.fileName===st.S.fileName) st.survey=Object.assign(st.survey,p.survey);
@@ -1095,7 +1243,9 @@ function buildWorkbook(){
   const add=(name, aoa, widths, headerRow=0)=>{ wb.push({name, aoa, widths, headerRow}); };
   const vis=A.visible, cls=S.classes.filter(c=>st.style.cls[c].show);
   const byC={}; vis.forEach(t=>byC[t.cls]=(byC[t.cls]||0)+1);
-  wb.push({name:'Overview', headerRow:null, widths:[30,40], aoa:[['Survey report'],[st.survey.name],[],['Date',st.survey.date],['Location',st.survey.location],['Window',`${TB.fmtClock(sc+st.win[0],true)} – ${TB.fmtClock(sc+st.win[1],true)}`],['Source file',S.fileName],['Counting rule',st.an.countMode==='unique'?'Each object once per gate':'Every crossing'],['Speed unit',u],[],['Objects tracked',vis.length],...cls.map(c=>[st.style.cls[c].label+' count',byC[c]||0]),['Tracks crossing no gate',A.uncounted.length],['Excluded tracks',st.proj.excluded.length],[],['Generated by TrackBench from a DataFromSky trajectory export']]});
+  const qualityLabels={complete:'Complete entry-to-exit',entryOnly:'Entry only',exitOnly:'Exit only',noGate:'No gate crossed',ambiguous:'Ambiguous sequence',unclassified:'Unclassified boundary'};
+  const shortReasonCount=reason=>A.quality.shortPaths.filter(x=>x.shortReason===reason).length;
+  wb.push({name:'Overview', headerRow:null, widths:[36,40], aoa:[['Survey report'],[st.survey.name],[],['Date',st.survey.date],['Location',st.survey.location],['Window',`${TB.fmtClock(sc+st.win[0],true)} – ${TB.fmtClock(sc+st.win[1],true)}`],['Source file',S.fileName],['Counting rule',st.an.countMode==='unique'?'Each object once per gate':'Every crossing'],['Speed unit',u],[],['Objects tracked',vis.length],...cls.map(c=>[st.style.cls[c].label+' count',byC[c]||0]),['Movement QA denominator (eligible tracks)',A.quality.denominator],...Object.entries(A.quality.categories).map(([k,ids])=>[qualityLabels[k]+' tracks',ids.length]),['Short paths (overlapping flag)',A.quality.shortPaths.length],['Short paths: duration only',shortReasonCount('duration')],['Short paths: distance only',shortReasonCount('distance')],['Short paths: both thresholds',shortReasonCount('duration+distance')],['Short duration threshold [s]',A.quality.shortDuration],['Short distance threshold [px]',A.quality.shortDistance],['Excluded tracks',st.proj.excluded.length],[],['QA categories partition eligible tracks; short-path flags can overlap.'],['Generated by TrackBench from a DataFromSky trajectory export']]});
   // counts by interval, wide
   const I=st.an.interval; const b0=Math.floor((sc+st.win[0])/I), b1=Math.floor((sc+st.win[1]-1e-6)/I);
   const head1=['Interval start','Interval end'], cols=[];
@@ -1112,6 +1262,22 @@ function buildWorkbook(){
   const gates=st.proj.gates; const M={}; for (const [tr,seq] of A.seqs){ if (!A.visibleSet.has(tr)||!seq.length) continue; const k=seq[0].g+'>'+seq[seq.length-1].g; M[k]=(M[k]||0)+1; }
   add('OD matrix', [['From \\ To',...gates.map(g=>g.name),'Total'], ...gates.map(o=>{ const r=gates.map(dd=>M[o.id+'>'+dd.id]||0); return [o.name, ...r, r.reduce((a,b)=>a+b,0)]; }), [], ['Rows are the first gate crossed, columns the last. Diagonal cells hold objects that crossed only that gate.']], [26,...gates.map(()=>18),10]);
   const rc=routeCounts(); add('Routes', [['Sequence','Objects','Share'], ...rc.list.map(r=>[r.label, r.n, +(r.n/Math.max(1,rc.total)).toFixed(4)]), ['Crossed no gate', A.uncounted.length, '']], [70,10,10]);
+  const breakdowns=movementBreakdowns();
+  add('Movement by class', [['Observed route','Mode','Tracks','Share of gate-crossing tracks'], ...breakdowns.byClass.map(r=>[r.label,st.style.cls[r.cls].label,r.n,+(r.n/Math.max(1,rc.total)).toFixed(4)])], [70,18,12,28]);
+  add('Movement by interval', [['Interval start','From','To','Tracks'], ...breakdowns.byInterval.map(r=>[TB.fmtClock(r.start),r.from,r.to,r.n])], [16,36,36,12]);
+  const candidateByA=new Map(A.fragments.filter(x=>x.rank===1).map(x=>[x.a,x]));
+  const qaRows=[['Track ID','Mode','Quality category','First seen','Last seen','Duration [s]','Path length [px]','Start x [px]','Start y [px]','End x [px]','End y [px]','Short-path reason','Observed gate sequence','Boundary indicators','Top candidate track ID','Candidate gap [s]','Candidate distance [px]','Heading agreement','Heuristic score','Candidate entry → exit','Review status']];
+  const categoryLabel=Object.fromEntries(Object.entries(qualityLabels).map(([k,v])=>[k,v]));
+  for (const t of vis){
+    const q=A.quality.byTrack.get(t.i),candidate=candidateByA.get(t.i),reviewKey=qualityReviewKey(q);
+    const seq=(A.seqs.get(t.i)||[]).map(e=>{const g=gates.find(x=>x.id===e.g);return g?`${g.name} (${dirName(g,e.dir)})`:'';}).join(' > ');
+    const boundary=[];if(q.outsideWindowCrossings)boundary.push(`${q.outsideWindowCrossings} crossing(s) outside window`);if(q.startsAtDataExtent)boundary.push('starts at earliest observed time');if(q.endsAtDataExtent)boundary.push('ends at latest observed time');if(q.startsAtFrameEdge)boundary.push('starts at frame edge');if(q.endsAtFrameEdge)boundary.push('ends at frame edge');
+    qaRows.push([t.id,st.style.cls[t.cls].label,categoryLabel[q.category],TB.fmtClock(sc+t.t0,true),TB.fmtClock(sc+t.t1,true),+(t.t1-t.t0).toFixed(2),+t.lenPx.toFixed(1),+t.x[0].toFixed(1),+t.y[0].toFixed(1),+t.x[t.n-1].toFixed(1),+t.y[t.n-1].toFixed(1),q.shortReason||'',seq,boundary.join('; '),
+      candidate?S.tracks[candidate.b].id:'',candidate?+candidate.gap.toFixed(2):'',candidate?+candidate.distancePx.toFixed(1):'',candidate&&candidate.headingAgreement!=null?+candidate.headingAgreement.toFixed(3):'',candidate?+candidate.score.toFixed(3):'',
+      candidate&&candidate.reconstructed?`${candidate.fromGate} → ${candidate.toGate}`:'',st.proj.qualityReview[reviewKey]||'open']);
+  }
+  add('Track QA',qaRows,[12,18,24,12,12,12,14,14,14,14,14,20,60,38,16,14,18,16,14,40,16]);
+  add('Fragment candidates', [['Track A','Track B','Rank for A','Time gap [s]','Endpoint distance [px]','Heading agreement','Heuristic score','Candidate entry → exit','Review status'], ...A.fragments.map(c=>[S.tracks[c.a].id,S.tracks[c.b].id,c.rank,+c.gap.toFixed(2),+c.distancePx.toFixed(1),c.headingAgreement==null?'':+c.headingAgreement.toFixed(3),+c.score.toFixed(3),c.reconstructed?`${c.fromGate} → ${c.toGate}`:'',st.proj.qualityReview[fragmentReviewKey(c)]||'open'])], [12,12,14,14,20,18,16,40,16]);
   if (st.proj.regions.length){ const rr=[['Region','Entered','Median time inside [s]','85th time inside [s]','Share stopped 2 s+','Median wait [s]','85th wait [s]','Most at once','At']];
     for (const r of st.proj.regions){ const rs=A.region[r.id]; if (!rs){ rr.push([r.name,0]); continue; } const v=rs.visits; const dw=v.map(x=>x.dwell).sort((a,b)=>a-b); const w=v.filter(x=>x.still>=2).map(x=>x.still).sort((a,b)=>a-b); rr.push([r.name, v.length, +TB.quantile(dw,.5).toFixed(1), +TB.quantile(dw,.85).toFixed(1), v.length?+(w.length/v.length).toFixed(3):0, w.length?+TB.quantile(w,.5).toFixed(1):'', w.length?+TB.quantile(w,.85).toFixed(1):'', rs.maxOcc, rs.maxAt!=null?TB.fmtClock(sc+rs.maxAt,true):'']); }
     add('Regions', rr, [24,10,14,14,14,12,12,12,10]); }

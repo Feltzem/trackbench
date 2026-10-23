@@ -227,6 +227,121 @@ const TB = (() => {
     return seqs;
   }
 
+  function qualityAnalysis(tracks, events, gates, opt={}){
+    const byGate=new Map(gates.map(g=>[g.id,g]));
+    const groupEvents=source=>{
+      const byTrack=new Map();
+      for (const e of source||[]){
+        if (!byTrack.has(e.tr)) byTrack.set(e.tr,[]);
+        byTrack.get(e.tr).push(e);
+      }
+      return byTrack;
+    };
+    const eventsByTrack=groupEvents(events),allEventsByTrack=groupEvents(opt.allEvents);
+    const categories={noGate:[],entryOnly:[],exitOnly:[],complete:[],ambiguous:[],unclassified:[]};
+    const byTrack=new Map(), shortPaths=[];
+    const shortDuration=Number.isFinite(opt.shortDuration)?Math.max(0,opt.shortDuration):1.5;
+    const shortDistance=Number.isFinite(opt.shortDistance)?Math.max(0,opt.shortDistance):30;
+    const frameMargin=Math.min(30,Math.max(2,Math.min(opt.width||Infinity,opt.height||Infinity)*0.02));
+    const timeTolerance=Math.max((opt.dt||0)/2,1e-6);
+    for (const tr of tracks){
+      const crossings=(eventsByTrack.get(tr.i)||[]).slice().sort((a,b)=>a.t-b.t);
+      const boundaries=crossings.map(e=>{
+        const g=byGate.get(e.g), role=g?(e.dir===1?g.roleA:g.roleB):'unclassified';
+        return {event:e, gate:g, role:role==='entry'||role==='exit'?role:'unclassified'};
+      });
+      const entries=boundaries.filter(x=>x.role==='entry'), exits=boundaries.filter(x=>x.role==='exit');
+      const unknown=boundaries.filter(x=>x.role==='unclassified');
+      let category;
+      if (!crossings.length) category='noGate';
+      else if (!entries.length&&!exits.length) category='unclassified';
+      else if (unknown.length) category='ambiguous';
+      else if (entries.length&&exits.length){
+        category=boundaries.length===2&&boundaries[0].role==='entry'&&boundaries[1].role==='exit'?'complete':'ambiguous';
+      } else category=entries.length?'entryOnly':'exitOnly';
+      const duration=Math.max(0,tr.t1-tr.t0);
+      const distancePx=Number.isFinite(tr.lenPx)?tr.lenPx:0;
+      const durationShort=duration<shortDuration, distanceShort=distancePx<shortDistance;
+      const shortReason=durationShort&&distanceShort?'duration+distance':durationShort?'duration':distanceShort?'distance':null;
+      const outsideEvents=(allEventsByTrack.get(tr.i)||[]).filter(e=>
+        Number.isFinite(opt.windowStart)&&e.t<opt.windowStart||Number.isFinite(opt.windowEnd)&&e.t>opt.windowEnd);
+      const nearEdge=(x,y)=>Number.isFinite(opt.width)&&Number.isFinite(opt.height)&&
+        (x<=frameMargin||y<=frameMargin||x>=opt.width-frameMargin||y>=opt.height-frameMargin);
+      const startsAtDataExtent=Number.isFinite(opt.dataStart)&&Math.abs(tr.t0-opt.dataStart)<=timeTolerance;
+      const endsAtDataExtent=Number.isFinite(opt.dataEnd)&&Math.abs(tr.t1-opt.dataEnd)<=timeTolerance;
+      const record={tr:tr.i,id:tr.id,cls:tr.cls,category,crossingCount:crossings.length,
+        duration,distancePx,shortReason,boundaries,outsideWindowCrossings:outsideEvents.length,
+        startsAtDataExtent,endsAtDataExtent,startsAtFrameEdge:nearEdge(tr.x[0],tr.y[0]),
+        endsAtFrameEdge:nearEdge(tr.x[tr.n-1],tr.y[tr.n-1])};
+      categories[category].push(tr.i);
+      byTrack.set(tr.i,record);
+      if (shortReason) shortPaths.push(record);
+    }
+    return {categories,byTrack,shortPaths,shortDuration,shortDistance,denominator:tracks.length};
+  }
+
+  function fragmentCandidates(tracks, quality, opt={}){
+    const maxGap=Number.isFinite(opt.maxGap)?Math.max(0,opt.maxGap):3;
+    const maxDistance=Number.isFinite(opt.maxDistance)?Math.max(0,opt.maxDistance):50;
+    if (!maxDistance) return [];
+    const cellSize=maxDistance, cells=new Map();
+    const key=(x,y)=>`${Math.floor(x/cellSize)}:${Math.floor(y/cellSize)}`;
+    for (const tr of tracks){
+      if (!Number.isFinite(tr.x[0])||!Number.isFinite(tr.y[0])) continue;
+      const k=key(tr.x[0],tr.y[0]);
+      if (!cells.has(k)) cells.set(k,[]);
+      cells.get(k).push(tr);
+    }
+    for (const list of cells.values()) list.sort((a,b)=>a.t0-b.t0);
+    const lowerBound=(list,t)=>{
+      let lo=0,hi=list.length;
+      while(lo<hi){const m=(lo+hi)>>1;if(list[m].t0<t)lo=m+1;else hi=m;}
+      return lo;
+    };
+    const heading=(tr,end)=>{
+      const i=end?Math.max(0,tr.n-3):Math.min(tr.n-1,2);
+      return end?[tr.x[tr.n-1]-tr.x[i],tr.y[tr.n-1]-tr.y[i]]:
+        [tr.x[i]-tr.x[0],tr.y[i]-tr.y[0]];
+    };
+    const dotHeading=(a,b)=>{
+      if (!a||!b) return null;
+      const al=Math.hypot(a[0],a[1]),bl=Math.hypot(b[0],b[1]);
+      return al&&bl?(a[0]*b[0]+a[1]*b[1])/(al*bl):null;
+    };
+    const out=[];
+    for (const prev of tracks){
+      const endX=prev.x[prev.n-1],endY=prev.y[prev.n-1];
+      if (!Number.isFinite(endX)||!Number.isFinite(endY)) continue;
+      const cx=Math.floor(endX/cellSize),cy=Math.floor(endY/cellSize);
+      const endHeading=heading(prev,true);
+      for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++){
+        const list=cells.get(`${cx+dx}:${cy+dy}`);
+        if (!list) continue;
+        for (let i=lowerBound(list,prev.t1);i<list.length;i++){
+          const next=list[i],gap=next.t0-prev.t1;
+          if (gap>maxGap) break;
+          if (next.i===prev.i||next.cls!==prev.cls) continue;
+          const distancePx=Math.hypot(next.x[0]-endX,next.y[0]-endY);
+          if (distancePx>maxDistance) continue;
+          const headingAgreement=dotHeading(endHeading,heading(next,false));
+          const proximity=1-distancePx/maxDistance, temporal=1-gap/Math.max(maxGap,1e-9);
+          const headingScore=headingAgreement==null?0.5:(headingAgreement+1)/2;
+          const score=0.45*proximity+0.25*temporal+0.30*headingScore;
+          const from=quality.byTrack.get(prev.i),to=quality.byTrack.get(next.i);
+          const entry=from&&from.boundaries.filter(x=>x.role==='entry').slice(-1)[0];
+          const exit=to&&to.boundaries.find(x=>x.role==='exit');
+          out.push({a:prev.i,b:next.i,x:(endX+next.x[0])/2,y:(endY+next.y[0])/2,
+            gap,distancePx,headingAgreement,score,fromGate:entry&&entry.gate?entry.gate.name:'',
+            toGate:exit&&exit.gate?exit.gate.name:'',reconstructed:!!(entry&&exit)});
+        }
+      }
+    }
+    out.sort((a,b)=>a.a-b.a||b.score-a.score||a.gap-b.gap||a.distancePx-b.distancePx);
+    let last=-1,rank=0;
+    for (const c of out){if(c.a!==last){last=c.a;rank=0;}c.rank=++rank;}
+    return out;
+  }
+
   /* ---------- regions ---------- */
   function pip(x,y,pts){ let c=false; for (let i=0,j=pts.length-1;i<pts.length;j=i++){ const xi=pts[i][0],yi=pts[i][1],xj=pts[j][0],yj=pts[j][1]; if (((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) c=!c; } return c; }
   function regionStats(S, region, okTrack, stillBelow, t0, t1){
@@ -320,6 +435,6 @@ const TB = (() => {
   }
 
   return {CLASS_ORDER, CLASS_LABEL, CLASS_COLOUR, normClass, classLabel, parseDFS, finalise, parseStartFromName, applyCalibration, makeScale,
-    crossTrack, computeCrossings, uniqueFirst, gateRobustness, clockSec, fmtClock, binEvents, peakHour, routes, pip, regionStats, interactions, grids, quantile, mean};
+    crossTrack, computeCrossings, uniqueFirst, gateRobustness, clockSec, fmtClock, binEvents, peakHour, routes, qualityAnalysis, fragmentCandidates, pip, regionStats, interactions, grids, quantile, mean};
 })();
 if (typeof module!=='undefined') module.exports=TB;

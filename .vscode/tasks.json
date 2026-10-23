@@ -1,0 +1,39 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build TrackBench (Windows)",
+      "type": "process",
+      "command": "cargo",
+      "args": [
+        "+stable-x86_64-pc-windows-msvc",
+        "build",
+        "--locked",
+        "--package",
+        "trackbench",
+        "--bin",
+        "trackbench",
+        "--target",
+        "x86_64-pc-windows-msvc"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": ["$rustc"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Run TrackBench (Windows)",
+      "type": "process",
+      "command": "${workspaceFolder}\\target\\x86_64-pc-windows-msvc\\debug\\trackbench.exe",
+      "dependsOn": "Build TrackBench (Windows)",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

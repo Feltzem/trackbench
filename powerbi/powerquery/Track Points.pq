@@ -1,10 +1,12 @@
 // TrackBench — DataFromSky trajectory CSV → one row per tracked point.
 //
-// Create two Power Query parameters first (Home › Manage Parameters):
+// In Power BI Desktop, open Transform data to launch Power Query Editor.
+// Create two Power Query parameters there (Home › Manage Parameters › New Parameter):
 //   DfsCsvPath  Text      Full path to the DFS "Export Trajectories to CSV" file
 //   VideoStart  Date/Time Start of the video. Used only when the file name has no
 //                         YYYYMMDD_HHMMSS stamp (DFS names normally start with one).
-// Then: New Source › Blank Query › Advanced Editor › paste this › name it "Track Points".
+// Then in Power Query Editor: Home › New Source › Blank Query › Advanced Editor ›
+// paste this › name it "Track Points". Modeling › New parameter is not a substitute.
 //
 // Output columns
 //   TrackID, Mode, Score, PointIndex, VideoSec, Timestamp, ClockSec, SurveyDate, X, Y, Speed
