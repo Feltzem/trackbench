@@ -15,13 +15,22 @@ const html = read("index.html");
 const body = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script")).trim();
 writeFileSync(join(gen, "markup.ts"), header + "export const MARKUP: string = " + JSON.stringify(body) + ";\n");
 
-const engine = read("js/engine.js").replace(/if \(typeof module!=='undefined'\) module\.exports=TB;/, "");
-writeFileSync(join(gen, "engine.ts"), header + engine + "\nexport { TB };\n");
+const geo = read("js/geo.js").replace(/if \(typeof module!=='undefined'\) module\.exports=TBGeo;/, "");
+writeFileSync(join(gen, "geo.ts"), header + geo + "\nexport { TBGeo };\n");
+
+// engine.js finds TBGeo as a global or through require(); here it is imported.
+const engine = read("js/engine.js").replace(/if \(typeof module!=='undefined'\) module\.exports=TB;/, "").replace("require('./geo.js')", "null");
+writeFileSync(join(gen, "engine.ts"), header + 'import { TBGeo } from "./geo";\n' + engine + "\nexport { TB };\n");
 
 const xlsx = read("js/xlsx.js").replace(/if \(typeof module!=='undefined'\) module\.exports=XLSXW;/, "");
 writeFileSync(join(gen, "xlsx.ts"), header + xlsx + "\nexport { XLSXW };\n");
 
-const app = read("js/app.js");
+// The runner and app modules, in index.html order, become one function body. The visual
+// supplies TBBridge, so bridge.js is left out; engine.js and xlsx.js are imported above.
+const shared = new Set(["js/geo.js", "js/engine.js", "js/xlsx.js", "js/bridge.js"]);
+const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]).filter(p => !shared.has(p));
+if (!scripts.includes("js/runner.js") || !scripts.includes("js/app/main.js")) throw new Error("index.html script list not recognised: " + scripts.join(", "));
+const app = scripts.map(p => "// ---- " + p + " ----\n" + read(p)).join("\n");
 writeFileSync(join(gen, "app.ts"),
   header + 'import { TB } from "./engine";\nimport { XLSXW } from "./xlsx";\n' +
   "export function bootApp(): void {\n" + app + "\n}\n");

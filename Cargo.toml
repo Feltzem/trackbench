@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/trackbench-core", "src-tauri"]
+members = ["crates/trackbench-core", "crates/trackbench-gpkg", "src-tauri"]
 resolver = "2"
 default-members = ["src-tauri"]
 

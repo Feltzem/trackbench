@@ -1,0 +1,58 @@
+{
+  "_comment": "Expected parse and gate results for the fixtures. Checked by the Rust tests (tests/parse_and_count.rs) and the JS engine tests (ui/test/engine.test.js), so both parsers stay in step.",
+  "fixtures": [
+    {
+      "file": "mini.csv",
+      "fileName": "20260611_070000_test.csv",
+      "tracks": 3,
+      "points": 47,
+      "speedUnit": "kpx/h",
+      "posUnit": "px",
+      "accUnit": "pxs-2",
+      "world": false,
+      "regions": [],
+      "dt": 0.0835,
+      "width": 1920,
+      "height": 1080,
+      "ids": ["1", "2", "3"],
+      "classes": ["pedestrian", "bicycle", "heavy_vehicle"],
+      "scores": [100, 97, 88],
+      "meta": {},
+      "points_check": [
+        { "id": "1", "j": 20, "t": 11.67, "x": 100, "y": 700, "v": 200, "acc": 10 }
+      ],
+      "gates": [
+        { "gate": [50, 600, 200, 600], "total": 2, "byClass": [["pedestrian", 1, 0], ["bicycle", 0, 1]] }
+      ]
+    },
+    {
+      "file": "mini_world.csv",
+      "fileName": "mini_world.csv",
+      "tracks": 2,
+      "points": 7,
+      "speedUnit": "km/h",
+      "posUnit": "m",
+      "accUnit": "ms-2",
+      "world": true,
+      "regions": ["Kerb A", "Kerb B"],
+      "dt": 0.5,
+      "width": 1920,
+      "height": 1080,
+      "ids": ["6", "5"],
+      "classes": ["pedestrian", "car"],
+      "scores": [95, 99],
+      "meta": {
+        "5": { "colour": "Red", "plate": "ABC123", "entryGate": "North", "entryTime": 1.5, "exitGate": "South", "exitTime": 3.0, "dist": 20.5, "avgSpeed": 36.0 },
+        "6": { "colour": "", "plate": "", "entryGate": "", "entryTime": null, "exitGate": "", "exitTime": null, "dist": 3.0, "avgSpeed": 5.0 }
+      },
+      "points_check": [
+        { "id": "5", "j": 1, "t": 1.5, "x": 520, "y": 320, "v": 36, "acc": 0.4, "wx": 1756001.25, "wy": 5920001.75 },
+        { "id": "6", "j": 2, "t": 1.5, "x": 800, "y": 640, "v": 5, "acc": 0.1, "wx": 1756010.5, "wy": 5920012.5 }
+      ],
+      "reg": { "5": [0, 1, 1, 0], "6": [2, 2, 0] },
+      "gates": [
+        { "gate": [530, 250, 530, 400], "total": 1, "byClass": [["car", 0, 1]] }
+      ]
+    }
+  ]
+}

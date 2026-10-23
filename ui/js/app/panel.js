@@ -1,0 +1,142 @@
+/* ===== TrackBench app · panel ===== */
+// Side panel tabs, highlighting, charts and helpers shared by panels and exports.
+'use strict';
+
+/* ---------- panel ---------- */
+function setTab(t){ st.tab=t; store.set('tb:tab',t); document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected', b.dataset.tab===t)); renderPanel(); }
+$('#tabs').addEventListener('click', e=>{ const b=e.target.closest('.tab'); if (b) setTab(b.dataset.tab); });
+function highlightLabelAttr(label){ return `data-highlight-label="${esc(label)}"`; }
+function renderHighlightUi(){
+  const panel=$('#panelHighlight'), active=!!(st.highlight&&st.highlight.size);
+  if (panel){
+    panel.hidden=!active;
+    panel.innerHTML=active?`<div class="panel-highlight-copy"><b>Highlight active</b><span>${esc(st.hlLabel)} · ${fmt(st.highlight.size)} tracks</span></div><button class="btn small" data-do="clearhl">Clear highlight</button>`:'';
+  }
+  document.querySelectorAll('[data-highlight-label]').forEach(el=>{
+    const selected=active&&el.dataset.highlightLabel===st.hlLabel;
+    el.classList.toggle('is-highlighted',selected);
+    if (el instanceof HTMLButtonElement) el.setAttribute('aria-pressed',String(selected));
+  });
+}
+function renderPanel(){
+  if (!st.S){ $('#pbody').innerHTML = pWelcomePanel(); return; }
+  if (!A) return; const fn={insights:pInsights, counts:pCounts, movements:pMovements, speeds:pSpeeds, regions:pRegions, safety:pSafety, tracks:pTracks, calibrate:pCalibrate, setup:pSetup, style:pStyle}[st.tab]||pInsights;
+  chartData={}; const pb=$('#pbody'); const sc=pb.scrollTop; pb.innerHTML=`<div class="panel-highlight" id="panelHighlight" role="status" aria-live="polite" hidden></div>${fn()}`; renderHighlightUi(); pb.scrollTop=sc; bindCharts(pb); bindTrackTable(pb); renderLegend(); renderTrackCard();
+}
+function highlight(set, label){ st.highlight=set&&set.size? set : null; st.hlLabel=label||''; renderLegend(); renderHighlightUi(); requestRender(true); if (st.highlight) toast(`Highlighting ${fmt(set.size)} ${set.size===1?'track':'tracks'}: ${label}`); }
+
+/* --- charts (SVG) --- */
+let chartData={}; let chartSeq=0;
+function stackChart(bins, series, opts={}){
+  // bins: [{label, vals:{key:n}}], series:[{key,label,colour}]
+  const id='c'+(++chartSeq); const W=360, H=opts.h||150, L=34, R=6, T=8, B=22; const pw=W-L-R, ph=H-T-B;
+  const tot=bins.map(b=>series.reduce((a,s)=>a+(b.vals[s.key]||0),0)); const mx=niceMax(Math.max(1,...tot));
+  const bw=pw/bins.length; const gap=bins.length>40?0:Math.min(2,bw*0.2);
+  let s=`<svg class="chart" id="${id}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.aria||'Chart')}">`;
+  for (let k=0;k<=4;k++){ const y=T+ph-ph*k/4; s+=`<line class="grid" x1="${L}" x2="${W-R}" y1="${y}" y2="${y}"/><text x="${L-5}" y="${y+3.5}" text-anchor="end">${fmt(mx*k/4)}</text>`; }
+  bins.forEach((b,i)=>{ let y=T+ph; const x=L+i*bw+gap/2; series.forEach(se=>{ const v=b.vals[se.key]||0; if (!v) return; const h=v/mx*ph; s+=`<rect x="${x.toFixed(2)}" y="${(y-h).toFixed(2)}" width="${Math.max(0.6,bw-gap).toFixed(2)}" height="${Math.max(0,h-(series.length>1?0.8:0)).toFixed(2)}" fill="${se.colour}" rx="${bw>6?1.5:0}"/>`; y-=h; });
+    s+=`<rect x="${L+i*bw}" y="${T}" width="${bw}" height="${ph}" fill="transparent" data-bin="${i}"/>`; });
+  const every=Math.max(1,Math.ceil(bins.length/(opts.ticks||6)));
+  bins.forEach((b,i)=>{ if (i%every===0) s+=`<text x="${L+i*bw+bw/2}" y="${H-6}" text-anchor="middle">${esc(b.label)}</text>`; });
+  s+=`<line class="base" x1="${L}" x2="${W-R}" y1="${T+ph}" y2="${T+ph}"/></svg>`;
+  chartData[id]={bins, series, tot, unit:opts.unit||''};
+  return s;
+}
+function niceMax(v){ const p=Math.pow(10,Math.floor(Math.log10(v))); const m=v/p; return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p; }
+function bindCharts(root){
+  const tip=$('#tip');
+  root.querySelectorAll('svg.chart').forEach(svg=>{ const d=chartData[svg.id]; if (!d) return;
+    svg.addEventListener('pointermove', e=>{ const r=e.target.closest('[data-bin]'); if (!r){ tip.hidden=true; return; } const b=d.bins[+r.dataset.bin];
+      tip.innerHTML=`<b>${esc(b.full||b.label)}</b><br>`+d.series.filter(s=>b.vals[s.key]).map(s=>`<span style="color:${s.colour}">■</span> ${esc(s.label)}: ${fmt(b.vals[s.key])}`).join('<br>')+(d.series.length>1?`<br>Total: ${fmt(d.tot[+r.dataset.bin])}`:'')+(d.unit?` ${esc(d.unit)}`:'');
+      tip.hidden=false; tip.style.left=Math.min(window.innerWidth-270,e.clientX+12)+'px'; tip.style.top=(e.clientY+12)+'px'; });
+    svg.addEventListener('pointerleave', ()=>tip.hidden=true);
+  });
+}
+function clsSeries(){ return st.S.classes.filter(c=>st.style.cls[c].show).map(c=>({key:c, label:st.style.cls[c].label, colour:st.style.cls[c].colour})); }
+function intervalBins(times, clsOf, I){
+  const sc=TB.clockSec(st.survey.start), w0=st.win[0], w1=st.win[1];
+  const b0=Math.floor((sc+w0)/I), b1=Math.floor((sc+w1-1e-6)/I); const bins=[];
+  for (let b=b0;b<=b1;b++) bins.push({label:TB.fmtClock(b*I), full:`${TB.fmtClock(b*I)}–${TB.fmtClock((b+1)*I)}`, start:b*I, vals:{}, n:0});
+  times.forEach((t,i)=>{ const k=Math.floor((sc+t)/I)-b0; if (k<0||k>=bins.length) return; const c=clsOf(i); bins[k].vals[c]=(bins[k].vals[c]||0)+1; bins[k].n++; });
+  return bins;
+}
+function legendRow(series){ return `<div class="legend-row">${series.map(s=>`<span><i style="background:${s.colour}"></i>${esc(s.label)}</span>`).join('')}</div>`; }
+
+function routeCounts(){
+  const map=new Map(); let total=0;
+  for (const [tr,seq] of A.seqs){ if (!A.visibleSet.has(tr)) continue; total++; const key=seq.map(e=>e.g+':'+e.dir).join('>'); if (!map.has(key)) map.set(key,{key, seq, n:0, tracks:new Set()}); const r=map.get(key); r.n++; r.tracks.add(tr); }
+  const list=[...map.values()].sort((a,b)=>b.n-a.n);
+  for (const r of list) r.label = r.seq.map(e=>{ const g=st.proj.gates.find(x=>x.id===e.g); return g? `${g.name} (${dirName(g,e.dir)})`:'?'; }).join(' → ');
+  return {list, total};
+}
+
+function movementBreakdowns(){
+  const byClass=new Map(),byInterval=new Map(),sc=TB.clockSec(st.survey.start),I=st.an.interval;
+  const gateLabel=e=>{const g=st.proj.gates.find(x=>x.id===e.g);return g?`${g.name} (${dirName(g,e.dir)})`:'?';};
+  for (const [tr,seq] of A.seqs){
+    if (!A.visibleSet.has(tr)||!seq.length) continue;
+    const track=st.S.tracks[tr],label=seq.map(gateLabel).join(' → ');
+    const ck=seq.map(e=>e.g+':'+e.dir).join('>')+'|'+track.cls;
+    if (!byClass.has(ck)) byClass.set(ck,{key:ck,label,cls:track.cls,n:0,tracks:new Set()});
+    const c=byClass.get(ck);c.n++;c.tracks.add(tr);
+    const first=seq[0],last=seq[seq.length-1],bucket=Math.floor((sc+first.t)/I);
+    const ik=`${bucket}|${first.g}:${first.dir}>${last.g}:${last.dir}`;
+    if (!byInterval.has(ik)) byInterval.set(ik,{key:ik,start:bucket*I,from:gateLabel(first),to:gateLabel(last),n:0,tracks:new Set()});
+    const r=byInterval.get(ik);r.n++;r.tracks.add(tr);
+  }
+  return {
+    byClass:[...byClass.values()].sort((a,b)=>b.n-a.n),
+    byInterval:[...byInterval.values()].sort((a,b)=>a.start-b.start||b.n-a.n)
+  };
+}
+
+function qualityBreakdowns(){
+  const cats=['noGate','entryOnly','exitOnly','complete','ambiguous','unclassified'];
+  const byClass=new Map(),byInterval=new Map(),byShortClass=new Map(),sc=TB.clockSec(st.survey.start),I=st.an.interval;
+  for (const [i,q] of A.quality.byTrack){
+    const tr=st.S.tracks[i], label=st.style.cls[tr.cls].label;
+    if (!byClass.has(tr.cls)) byClass.set(tr.cls,{cls:tr.cls,label,counts:Object.fromEntries(cats.map(k=>[k,0])),short:0});
+    byClass.get(tr.cls).counts[q.category]++;
+    const bucket=Math.floor((sc+tr.t0)/I);
+    if (!byInterval.has(bucket)) byInterval.set(bucket,{start:bucket*I,counts:Object.fromEntries(['noGate','entryOnly','exitOnly','short'].map(k=>[k,0]))});
+    byInterval.get(bucket).counts[q.category]!==undefined&&byInterval.get(bucket).counts[q.category]++;
+    if (q.shortReason){
+      byClass.get(tr.cls).short++;
+      byInterval.get(bucket).counts.short++;
+      if (!byShortClass.has(tr.cls)) byShortClass.set(tr.cls,{cls:tr.cls,label,n:0,duration:[],distance:[],speeds:[],noGate:0,oneGate:0,multipleGates:0,tracks:new Set()});
+      const r=byShortClass.get(tr.cls);r.n++;r.duration.push(q.duration);r.distance.push(q.distance);r.tracks.add(i);
+      r.speeds.push(TB.mean(tr.s||[]));
+      if (q.crossingCount===0) r.noGate++; else if (q.crossingCount===1) r.oneGate++; else r.multipleGates++;
+    }
+  }
+  const short=[...byShortClass.values()].map(r=>({...r,medianDuration:TB.quantile(r.duration.sort((a,b)=>a-b),.5),medianDistance:TB.quantile(r.distance.sort((a,b)=>a-b),.5),meanSpeed:TB.mean(r.speeds)}));
+  return {byClass:[...byClass.values()],byInterval:[...byInterval.values()].sort((a,b)=>a.start-b.start),short};
+}
+
+// Distance thresholds are part of the key, so a review applies to the flag as it was raised.
+function qualityReviewKey(q){ return `track:${encodeURIComponent(q.id)}:${q.category}:${q.shortReason||'none'}:${st.an.shortDuration}:${st.S.ground?st.an.shortDistanceM+'m':st.an.shortDistance}`; }
+function fragmentReviewKey(c){ return `fragment:${encodeURIComponent(st.S.tracks[c.a].id)}:${encodeURIComponent(st.S.tracks[c.b].id)}`; }
+function interactionReviewKey(x){ const a=st.S.tracks[x.a].id, b=st.S.tracks[x.b].id; return `inter:${encodeURIComponent(a<b?a:b)}:${encodeURIComponent(a<b?b:a)}`; }
+function trackReviewKey(t){ return `trackNote:${encodeURIComponent(t.id)}`; }
+
+// Review records: {status, note, by, at}. Older projects stored the strings 'reviewed' and
+// 'dismissed', which read as confirmed and rejected.
+const REVIEW_STATUS=[['open','Open'],['confirmed','Confirmed'],['rejected','Rejected'],['noted','Noted']];
+function reviewOf(key){
+  const r=st.proj.qualityReview[key], blank={status:'open', note:'', by:'', at:''};
+  if (!r) return blank;
+  if (typeof r==='string') return {...blank, status:r==='reviewed'?'confirmed':r==='dismissed'?'rejected':'open'};
+  return {...blank, ...r};
+}
+function setReview(key, patch){
+  const r={...reviewOf(key), ...patch, by:st.reviewer||'', at:new Date().toISOString()};
+  if (r.status==='open' && !r.note) delete st.proj.qualityReview[key]; else st.proj.qualityReview[key]=r;
+  persist();
+}
+function reviewCell(key){
+  const r=reviewOf(key);
+  return `<div class="review"><select class="inp" data-review="${esc(key)}" aria-label="Review status">${REVIEW_STATUS.map(([v,l])=>`<option value="${v}" ${r.status===v?'selected':''}>${l}</option>`).join('')}</select><input class="inp" data-review-note="${esc(key)}" value="${esc(r.note)}" placeholder="Note" aria-label="Review note" title="${r.by||r.at?esc(`${r.by||'Someone'} · ${r.at.slice(0,16).replace('T',' ')}`):''}"></div>`;
+}
+// Workbook columns for a review record.
+const REVIEW_HEAD=['Review status','Review note','Reviewed by','Reviewed at'];
+function reviewCols(key){ const r=reviewOf(key); return [r.status, r.note, r.by, r.at]; }

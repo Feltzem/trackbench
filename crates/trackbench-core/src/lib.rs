@@ -12,7 +12,7 @@ pub use gates::{count_gate, crossings, Crossing, Gate, GateCount};
 pub use parse::{norm_class, parse_dfs, parse_start_from_name, split_line, ParseError};
 
 /// One tracked object.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Track {
     /// DFS track ID as written in the file.
     pub id: String,
@@ -20,6 +20,8 @@ pub struct Track {
     pub cls: String,
     /// Detection score in percent.
     pub score: f32,
+    /// Per-object DFS columns that TrackBench does not analyse itself.
+    pub meta: TrackMeta,
     /// Seconds from the start of the video.
     pub t: Vec<f64>,
     /// Image x in pixels.
@@ -28,6 +30,31 @@ pub struct Track {
     pub y: Vec<f32>,
     /// Speed in the file's native unit (see [`Survey::speed_unit`]).
     pub v: Vec<f32>,
+    /// Total acceleration in the file's native unit (see [`Survey::acc_unit`]).
+    pub acc: Vec<f32>,
+    /// World x in [`Survey::pos_unit`]. Empty unless the export has world coordinates.
+    pub wx: Vec<f64>,
+    /// World y in [`Survey::pos_unit`]. Empty unless the export has world coordinates.
+    pub wy: Vec<f64>,
+    /// DFS traffic regions per point, as an index into [`Survey::regions`]
+    /// plus one. Zero means none. Empty when the file names no regions.
+    pub reg: Vec<u16>,
+}
+
+/// Per-object columns from the DFS export. Text is empty and numbers are
+/// `None` where DFS writes `-` or `Undefined`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrackMeta {
+    pub colour: String,
+    pub plate: String,
+    pub entry_gate: String,
+    pub entry_time: Option<f64>,
+    pub exit_gate: String,
+    pub exit_time: Option<f64>,
+    /// DFS "Traveled Dist." in the position unit.
+    pub dist: Option<f64>,
+    /// DFS "Avg. Speed" in the speed unit.
+    pub avg_speed: Option<f64>,
 }
 
 impl Track {
@@ -57,6 +84,12 @@ pub struct Survey {
     pub speed_unit: String,
     /// Unit of the first position columns, e.g. `px` or `deg`.
     pub pos_unit: String,
+    /// Unit of the acceleration column, e.g. `pxs-2`.
+    pub acc_unit: String,
+    /// True when tracks carry world coordinates in `wx` and `wy`.
+    pub has_world: bool,
+    /// Traffic region labels referenced by [`Track::reg`].
+    pub regions: Vec<String>,
     /// Median sample interval in seconds.
     pub dt: f64,
     pub width: u32,

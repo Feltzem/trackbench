@@ -1,6 +1,6 @@
 # TrackBench
 
-Desktop app for traffic surveys recorded with DataFromSky (DFS). It opens the trajectory CSV that DFS Viewer exports. You draw gates and regions over the camera frame and get counts, peak hours, origin–destination, speeds, waiting times and near-miss screening. Native builds run on macOS and Windows. A Power BI custom visual built from the same code lives in [`powerbi/`](powerbi/README.md).
+Desktop app for traffic surveys recorded with DataFromSky (DFS). It opens the trajectory CSV that DFS Viewer exports. You draw gates and regions over the camera frame and get counts, peak hours, origin–destination, speeds, waiting times and near-miss screening. With a calibrated camera, tracks are mapped to the ground in NZTM2000 and exported to GIS. Native builds run on macOS and Windows. A Power BI custom visual built from the same code lives in [`powerbi/`](powerbi/README.md).
 
 ## Download
 
@@ -60,12 +60,15 @@ The `.tlgx` file is encrypted, and TrackBench does not read it. Export from DFS 
 
 A clean still from the survey video (1920×1080) works as the background frame. Use **File › Open Background Frame**.
 
+For ground calibration, an orthophoto in NZTM2000 with a world file (`.jgw`, `.pgw` or `.tfw`) lets you pick control points on a map. Export one from QGIS over the LINZ aerial basemap, or download JPEG or PNG imagery with a world file from the LINZ Data Service. Use **File › Open Orthophoto**.
+
 ## Layout
 
 ```
 trackbench/
-├── crates/trackbench-core/   Rust: DFS CSV parser, binary encoder, gate crossings. No dependencies.
+├── crates/trackbench-core/   Rust: DFS CSV parser and binary encoder. No dependencies.
 │   └── tests/                Fixture tests + check against the DFS Viewer report
+├── crates/trackbench-gpkg/   Rust: GeoPackage writer for GIS export (rusqlite, bundled SQLite)
 ├── src-tauri/                Rust: Tauri shell — window, native menu, dialogs, file I/O
 │   ├── src/main.rs
 │   ├── tauri.conf.json
@@ -74,8 +77,11 @@ trackbench/
 │   ├── index.html
 │   └── js/
 │       ├── bridge.js         Native calls (Tauri) or browser fallbacks
-│       ├── engine.js         Interactive analysis: crossings, intervals, OD, regions, PET
-│       ├── app.js            Drawing, canvas, panels, exports
+│       ├── geo.js            Lens models, ground homography, NZTM2000, world files, smoothing
+│       ├── engine.js         The analysis engine: parsing, corrections, selections, calibration, crossings, OD, regions, PET
+│       ├── runner.js         Sends heavy analysis to worker.js, or runs it inline
+│       ├── worker.js         Analysis off the UI thread
+│       ├── app/              Interface modules: state, canvas, interaction, panels, exports
 │       └── xlsx.js           Minimal .xlsx writer
 ├── powerbi/                  Power BI custom visual + Power Query scripts (see powerbi/README.md)
 ├── samples/                  Survey exports for local testing (git-ignored)
@@ -94,14 +100,22 @@ src-tauri  load_tracks(path)          native dialog, std::fs::read
 trackbench-core::parse_dfs            quote-aware split, detects 6 or 8 fields per point
         │
         ▼
-trackbench-core::encode               "TBK1" + JSON header + f64 t[] + f32 x[] y[] v[]
+trackbench-core::encode               "TBK2" + JSON header + f64 t[] (world x[] y[]) + f32 x[] y[] v[] acc[] (u16 region[])
         │   tauri::ipc::Response (raw bytes, no JSON number parsing)
         ▼
-ui/js/bridge.js decodeTracks          typed-array views, zero copy
+TB.decodeTracks (engine.js)           typed-array views, zero copy
         │
         ▼
-ui/js/engine.js + app.js              gates, analysis, canvas
+TB.applyEdits, TB.applyCalibration    project corrections; lens + homography → ground paths, km/h, headings
+        │
+        ▼
+ui/js/runner.js → worker.js           crossings, PET, regions, placement checks off the UI thread
+        │
+        ▼
+ui/js/app/                            routes, quality, panels, canvas
 ```
+
+TBK2 keeps every DFS column: per-point acceleration, world coordinates when the export has them (metres or degrees, kept as f64), DFS traffic regions, and the per-object colour, plate, entry/exit gates and times. The layout is documented in [`binary.rs`](crates/trackbench-core/src/binary.rs).
 
 A 12-hour survey with 110,832 points parses and renders in about a second.
 
@@ -114,12 +128,17 @@ A 12-hour survey with 110,832 points parses and renders in about a second.
 | Peak hour | Rolling 60 min in 15 min steps. PHF = V / (4 × peak 15 min). |
 | Placement check | Recounts each gate shifted ±8 px and stretched ±15 px. Flags gates whose count moves more than 8%. |
 | OD and routes | First gate → last gate matrix, full direction-aware sequences, and movement breakdowns by class and time |
-| Speeds | Mean, 15th, 50th, 85th per gate and mode. Uses DFS native units (kpx/h) until you add scale references. |
-| Calibration | One or more scale lines of known length, blended by inverse distance. This suits wide-angle lenses. |
+| Speeds | Mean, 15th, 50th, 85th per gate and mode. DFS native units (kpx/h) until the camera is calibrated, then km/h from smoothed ground paths. |
+| Ground calibration | Lens model (standard Brown–Conrady or fisheye, OpenCV-compatible) fitted from traced straight features, then a homography from four or more control points. Shows the error at each point and with each point held out, plus a ground grid drawn through the model. Scale lines still work without control points. |
+| Map view | Top-down view in metres, north up, over an orthophoto placed by its world file. Tracks, heat maps, gates, regions and interactions all draw on the ground. |
 | Regions | Entries, time inside, share stopped 2 s or more, wait percentiles, peak occupancy |
-| Safety | Post-encroachment time between crossing paths (default: mixed modes, PET ≤ 2 s, angle ≥ 30°) |
-| Data quality | No-gate and entry/exit-only tracks, ranked likely fragment links, short-path reasons and distributions, manual review and exclusions |
-| Exports | Excel workbook (overview, movement, quality, and analysis sheets), crossing events CSV, full-frame PNG, project JSON |
+| Safety | Post-encroachment time between crossing paths (default: mixed modes, PET ≤ 2 s, angle ≥ 30°). Measured in ground cells once calibrated. |
+| Data quality | No-gate and entry/exit-only tracks, ranked likely fragment links, short-path reasons and distributions, exclusions |
+| Tracks | Searchable, sortable table of every track. The inspector charts speed, acceleration and heading over time with gate crossings and region visits. |
+| Corrections | Merge fragments, split a track at the playhead, reclassify. Stored as an ordered log in the project; the loaded data never changes. A merge keeps the gap uncounted unless you bridge it. |
+| Saved selections | Named filters by mode, time, gate order, regions, speed, duration, length, quality flag or explicit track list. The active selection narrows every tab, the map and the exports. |
+| Review | Open, confirmed, rejected or noted, with a note, reviewer and time, for interactions, flagged tracks, fragment links and any track. |
+| Exports | Excel workbook (overview, movement, quality, corrections and analysis sheets, with review columns), crossing events CSV (with easting, northing, longitude, latitude once calibrated), full-frame PNG, project JSON, GIS layers as GeoPackage (desktop) or GeoJSON |
 
 Movement quality is based on observed tracks and configured gate roles. A
 one-sided crossing can be caused by a cropped time window or view, and
@@ -129,7 +148,14 @@ short tracks are not automatically excluded.
 
 ## Validation
 
-`cargo test -p trackbench-core` runs the fixture tests. With the Ward St / Tainui St export at `samples/trajectories.csv`, it also checks against the DFS Viewer report:
+`engine.js` is the analysis engine for the app and the Power BI visual. The Rust parser and the JS parser must agree, so both test suites check the same expectations in [`tests/fixtures/expected.json`](crates/trackbench-core/tests/fixtures/expected.json), and the JS tests decode a TBK2 file written by Rust (`mini_world.tbk2`).
+
+```sh
+cargo test -p trackbench-core -p trackbench-gpkg   # Rust parser, encoder, gate oracle, GeoPackage writer
+node --test ui/test/*.test.js                      # JS parser, decoder, analysis, corrections, calibration, NZTM, worker protocol
+```
+
+Both suites also check the Ward St / Tainui St export against the DFS Viewer report. They look for it in this order: `TB_DFS_SAMPLE`, `samples/trajectories.csv`, then `samples/*tainui*_trajectories.csv`. Set `TB_REQUIRE_SAMPLE=1` to fail instead of skipping when it is missing. CI has no survey data, so it skips this check.
 
 | Check | DFS Viewer | TrackBench |
 |---|---|---|
@@ -141,13 +167,17 @@ short tracks are not automatically excluded.
 
 The gates were traced by eye from the DFS heatmap. A one-object difference is within that tracing error.
 
-`node --test ui/test/engine.test.js` runs the shared movement-quality engine fixtures.
+After a deliberate change to the binary format, regenerate the golden file with `TB_UPDATE_GOLDEN=1 cargo test -p trackbench-core`.
+
+Calibration is tested against synthetic cameras with known ground truth (fisheye and standard lenses). The NZTM2000 projection is checked against pyproj to the millimetre.
 
 ## Projects and persistence
 
-- Gate roles, regions, scale, quality-review annotations, thresholds and exclusions autosave per survey file name in the app's local storage.
+- Gate roles, regions, calibration, corrections, saved selections, reviews, thresholds and exclusions autosave per survey file name in the app's local storage.
 - **File › Save Project** writes a `.trackbench.json` to reuse the setup on another day at the same site.
-- When you open a new CSV, gates from the current survey carry over.
+- When you open a new CSV, gates, regions and the camera calibration carry over.
+- Background frames and orthophotos are not stored. The project keeps the orthophoto's placement, so reload the image to see it.
+- Your reviewer name is kept per computer (Setup tab) and recorded with reviews and corrections.
 
 ## Developing the UI
 
@@ -158,6 +188,8 @@ python3 -m http.server -d ui 8000   # then open http://localhost:8000
 ```
 
 Under Tauri, `window.__TAURI__` is present and `bridge.js` switches to the Rust commands.
+
+The files in `ui/js/app/` are plain scripts that share one scope. They load in the order listed in `index.html`, and `powerbi/scripts/sync-ui.mjs` reads that list to build the visual. Heavy analysis runs in `worker.js`. Where a worker cannot start (Power BI, or `index.html` opened from `file://`), `runner.js` runs the same operations inline.
 
 Click **Fit** beside the canvas zoom controls (or press **F**) to centre the
 entire track extent and background frame in the viewing area with a small margin.
@@ -172,6 +204,9 @@ The background stays aligned to the survey coordinates while fitting.
 | `pick_image`, `read_file(path)` | Background frames and dropped files as raw bytes |
 | `pick_project` | Project JSON as text |
 | `save_file` | Raw request body + `x-filename` header → native save dialog |
+| `pick_georef_image` | Orthophoto path, plus its world file text when one sits beside it |
+| `pick_text(label, exts)` | A text file such as a world file or control point CSV |
+| `save_gpkg` | GIS layers as JSON in the request body → GeoPackage via the save dialog |
 | `take_pending_files` | Paths from argv or macOS "Open With" received before the UI loaded |
 
 The native menu sends ids (`open_csv`, `export_xlsx`, `undo`, …) to the UI as `menu` events.

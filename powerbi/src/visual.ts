@@ -160,6 +160,7 @@ export class Visual implements IVisual {
             pbi: true,
             canOpenCsv: false,
             canPng: false,
+            canGpkg: false,
             basename: (p: string) => String(p).split(/[\\/]/).pop(),
             landingHtml: () => LANDING,
             welcomePanelHtml: () => WELCOME_PANEL,
@@ -176,6 +177,14 @@ export class Visual implements IVisual {
                 return f;
             },
             openProject: async () => { const f = await pickFile(".json,application/json"); return f ? f.text() : null; },
+            pickText: async (_label: string, exts: string[]) => { const f = await pickFile(exts.map(e => "." + e).join(",")); return f ? { name: f.name, text: await f.text() } : null; },
+            // The orthophoto is not stored in the report; its placement is, with the project.
+            openOrtho: async () => {
+                const img = await pickFile("image/*");
+                if (!img) return null;
+                const wf = await pickFile(".jgw,.pgw,.tfw,.wld");
+                return { name: img.name, blob: img, world: wf ? await wf.text() : null };
+            },
             save: (filename: string, data: any) => this.save(filename, data),
             pendingFiles: async () => [],
             on: () => Promise.resolve(() => undefined),
@@ -239,7 +248,9 @@ export class Visual implements IVisual {
             fileType = "base64";
         } else {
             content = typeof data === "string" ? data : await (data as Blob).text();
-            fileType = ext;
+            // The download service accepts a fixed list of types; GeoJSON goes out as .json.
+            fileType = ext === "geojson" ? "json" : ext;
+            if (ext === "geojson") filename = filename.replace(/\.geojson$/i, ".json");
         }
         try {
             const ok = await ds.exportVisualsContent(content, filename, fileType, "TrackBench export");
@@ -252,16 +263,19 @@ export class Visual implements IVisual {
     // ---------- update ----------
     public update(options: VisualUpdateOptions): void {
         if (this.events) this.events.renderingStarted(options);
+        const failed = (e: any) => { if (this.events) this.events.renderingFailed(options, String(e)); };
         try {
-            this.render(options);
-            if (this.events) this.events.renderingFinished(options);
+            // Loading new rows resolves once the shared UI has finished its analysis.
+            Promise.resolve(this.render(options)).then(
+                () => { if (this.events) this.events.renderingFinished(options); },
+                failed);
         } catch (e) {
-            if (this.events) this.events.renderingFailed(options, String(e));
+            failed(e);
             throw e;
         }
     }
 
-    private render(options: VisualUpdateOptions): void {
+    private render(options: VisualUpdateOptions): Promise<void> | void {
         const vp = options.viewport;
         this.root.style.width = vp.width + "px";
         this.root.style.height = vp.height + "px";
@@ -298,11 +312,12 @@ export class Visual implements IVisual {
         this.filterTarget = parseQueryName(cols[idx("trackId")].queryName);
 
         const sig = this.signature(table.rows, cols);
+        let loading: Promise<void> | undefined;
         if (sig !== this.dataSig) {
             this.dataSig = sig;
             const built = this.buildSurvey(table, idx);
             if (!built) { this.api.landing(); return; }
-            this.api.load(built.S, built.survey, { keep: true });
+            loading = this.api.load(built.S, built.survey, { keep: true });
         }
 
         const frame = objects.project && objects.project.frame;
@@ -312,6 +327,7 @@ export class Visual implements IVisual {
         const active = jf.find(f => f && f.values && f.target && this.filterTarget && f.target.column === this.filterTarget.column);
         this.api.reportFilter(active ? active.values.length : 0);
         this.applyTheme();
+        return loading;
     }
 
     private signature(rows: any[], cols: any[]): string {
@@ -392,7 +408,7 @@ export class Visual implements IVisual {
                 v[i] = s;
             }
             if (dts.length < 400) dts.push(t[1] - t[0]);
-            tracks.push({ id: g.id, cls: g.cls, score: g.score, n, t, x, y, v, dfsEntry: "", dfsExit: "" });
+            tracks.push({ id: g.id, cls: g.cls, score: g.score, n, t, x, y, v });
         });
         if (!tracks.length) return null;
         dts.sort((a, b) => a - b);

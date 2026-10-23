@@ -1,4 +1,8 @@
-//! Gate crossings, matching the TrackBench UI and DFS Viewer neutral gates.
+//! Gate crossings, matching DFS Viewer neutral gates.
+//!
+//! `ui/js/engine.js` is the analysis engine for the app and the Power BI visual.
+//! This module mirrors its `crossTrack` so the Rust tests can check counts
+//! against the DFS Viewer report and against the shared fixture expectations.
 //!
 //! A gate is a line segment from `a` to `b` in image pixels. Direction 1 is a
 //! crossing towards the side the normal `(-dy, dx)` points to (screen
@@ -108,6 +112,7 @@ mod tests {
             x: pts.iter().map(|p| p.0).collect(),
             y: pts.iter().map(|p| p.1).collect(),
             v: vec![10.0; pts.len()],
+            ..Default::default()
         }
     }
 

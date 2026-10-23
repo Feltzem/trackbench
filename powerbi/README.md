@@ -45,6 +45,9 @@ The Ward St / Tainui St survey produces 110,832 rows. The visual pages them in 3
 | **Clear filter** in the legend | Removes that filter |
 | Export › workbook / crossings / project | Power BI download dialog. Needs the tenant setting that allows file downloads from custom visuals. |
 | Open › Background frame | Picks a local image, shrinks it to 1600 px JPEG and saves it in the visual |
+| Calibrate, corrections, selections, reviews | Work as in the desktop app and save in the visual with the gates |
+| Open › Orthophoto | Picks the image, then its world file. The image is not saved in the report; its placement is. |
+| Export › GIS | GeoJSON only, saved as `.json` because the download service does not accept `.geojson`. GeoPackage needs the desktop app. |
 
 Format pane:
 

@@ -13,8 +13,12 @@
 //! per-frame values. The header lists six per-frame fields, but files exported
 //! with image coordinates carry eight: `x, y, speed, acc, time, image x, image y,
 //! "regions"`. The group size is found from the first quoted field.
+//!
+//! When the first position columns are not pixels (metres or degrees from a
+//! georegistered export), they are kept as world coordinates beside the image
+//! coordinates.
 
-use crate::{Survey, Track};
+use crate::{Survey, Track, TrackMeta};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -100,6 +104,20 @@ fn num(s: &str) -> f64 {
         .unwrap_or(f64::NAN)
 }
 
+/// Empty for DFS placeholders (`-`, `Undefined`), else the trimmed text.
+fn text_field(s: Option<&&str>) -> String {
+    let s = s.map(|s| s.trim().trim_matches('"').trim()).unwrap_or("");
+    if s == "-" || s.eq_ignore_ascii_case("undefined") {
+        String::new()
+    } else {
+        s.to_string()
+    }
+}
+
+fn opt_num(s: Option<&&str>) -> Option<f64> {
+    s.map(|s| num(s)).filter(|v| v.is_finite())
+}
+
 /// Read `YYYYMMDD_HHMMSS` from a DFS file name, e.g.
 /// `20260611_070000_B094_..._ffmpeg_mp4.csv` → (`2026-06-11`, `07:00:00`).
 pub fn parse_start_from_name(name: &str) -> Option<(String, String)> {
@@ -151,14 +169,25 @@ pub fn parse_dfs(text: &str, file_name: &str) -> Result<Survey, ParseError> {
     let traj_head = htok[fixed..].join(";");
     let speed_unit = unit_after(&traj_head, "Speed").unwrap_or_else(|| "kpx/h".into());
     let pos_unit = unit_after(&traj_head, "x").unwrap_or_else(|| "px".into());
-    let find = |name: &str| htok.iter().position(|t| t.to_lowercase().starts_with(name));
-    let i_id = find("track id").unwrap_or(0);
-    let i_type = find("type").unwrap_or(1);
-    let i_score = find("score");
+    let acc_unit = unit_after(&traj_head, "Acc.").unwrap_or_else(|| "pxs-2".into());
+    let find = |names: &[&str]| htok.iter().position(|t| names.iter().any(|n| t.to_lowercase().starts_with(n)));
+    let i_id = find(&["track id"]).unwrap_or(0);
+    let i_type = find(&["type"]).unwrap_or(1);
+    let i_score = find(&["score"]);
+    let i_colour = find(&["colour", "color"]);
+    let i_plate = find(&["licence plate", "license plate"]);
+    let i_entry_gate = find(&["entry gate"]);
+    let i_entry_time = find(&["entry time"]);
+    let i_exit_gate = find(&["exit gate"]);
+    let i_exit_time = find(&["exit time"]);
+    let i_dist = find(&["traveled dist", "travelled dist"]);
+    let i_avg = find(&["avg. speed", "avg speed", "average speed"]);
+    let world = !pos_unit.to_lowercase().contains("px");
 
     let mut k = 0usize;
     let mut tracks = Vec::new();
     let mut dts = Vec::new();
+    let mut regions: Vec<String> = Vec::new();
     let (mut max_x, mut max_y) = (0f32, 0f32);
 
     for line in lines {
@@ -180,14 +209,30 @@ pub fn parse_dfs(text: &str, file_name: &str) -> Result<Survey, ParseError> {
             continue;
         }
         let has_img = k >= 8;
+        let keep_world = has_img && world;
+        let field = |i: Option<usize>| i.and_then(|i| f.get(i));
         let mut tr = Track {
             id: f.get(i_id).copied().unwrap_or("").to_string(),
             cls: norm_class(f.get(i_type).copied().unwrap_or("")),
-            score: i_score.and_then(|i| f.get(i)).map(|s| num(s) as f32).unwrap_or(100.0),
+            score: field(i_score).map(|s| num(s) as f32).unwrap_or(100.0),
+            meta: TrackMeta {
+                colour: text_field(field(i_colour)),
+                plate: text_field(field(i_plate)),
+                entry_gate: text_field(field(i_entry_gate)),
+                entry_time: opt_num(field(i_entry_time)),
+                exit_gate: text_field(field(i_exit_gate)),
+                exit_time: opt_num(field(i_exit_time)),
+                dist: opt_num(field(i_dist)),
+                avg_speed: opt_num(field(i_avg)),
+            },
             t: Vec::with_capacity(n),
             x: Vec::with_capacity(n),
             y: Vec::with_capacity(n),
             v: Vec::with_capacity(n),
+            acc: Vec::with_capacity(n),
+            wx: Vec::with_capacity(if keep_world { n } else { 0 }),
+            wy: Vec::with_capacity(if keep_world { n } else { 0 }),
+            reg: Vec::with_capacity(n),
         };
         for i in 0..n {
             let b = fixed + i * k;
@@ -198,7 +243,24 @@ pub fn parse_dfs(text: &str, file_name: &str) -> Result<Survey, ParseError> {
             tr.x.push(x);
             tr.y.push(y);
             tr.v.push(num(f[b + 2]) as f32);
+            tr.acc.push(num(f[b + 3]) as f32);
             tr.t.push(num(f[b + 4]));
+            if keep_world {
+                tr.wx.push(num(f[b]));
+                tr.wy.push(num(f[b + 1]));
+            }
+            let r = f[b + k - 1].trim_matches('"').trim();
+            tr.reg.push(if r.is_empty() || r == "-" {
+                0
+            } else {
+                match regions.iter().position(|x| x == r) {
+                    Some(j) => j as u16 + 1,
+                    None => {
+                        regions.push(r.to_string());
+                        regions.len() as u16
+                    }
+                }
+            });
         }
         if dts.len() < 400 {
             dts.push(tr.t[1] - tr.t[0]);
@@ -208,8 +270,13 @@ pub fn parse_dfs(text: &str, file_name: &str) -> Result<Survey, ParseError> {
     if tracks.is_empty() {
         return Err(ParseError::NoTracks);
     }
-    if k < 8 && !pos_unit.to_lowercase().contains("px") {
+    if k < 8 && world {
         return Err(ParseError::NoImageCoordinates(pos_unit));
+    }
+    if regions.is_empty() {
+        for tr in &mut tracks {
+            tr.reg = Vec::new();
+        }
     }
     dts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let dt = dts.get(dts.len() / 2).copied().filter(|d| *d > 0.0).unwrap_or(1.0 / 12.0);
@@ -221,7 +288,18 @@ pub fn parse_dfs(text: &str, file_name: &str) -> Result<Survey, ParseError> {
     } else {
         (1920, 1080)
     };
-    Ok(Survey { file_name: file_name.to_string(), speed_unit, pos_unit, dt, width, height, tracks })
+    Ok(Survey {
+        file_name: file_name.to_string(),
+        speed_unit,
+        pos_unit,
+        acc_unit,
+        has_world: world,
+        regions,
+        dt,
+        width,
+        height,
+        tracks,
+    })
 }
 
 #[cfg(test)]

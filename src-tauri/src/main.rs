@@ -112,6 +112,47 @@ async fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<String
     Ok(Some(target.to_string_lossy().into_owned()))
 }
 
+/// Ask for a georeferenced image. Returns its path and the text of its world file
+/// (same name with .jgw, .pgw, .tfw, .wld, .jpgw, .pngw or .tifw) when one sits beside it.
+#[derive(Serialize)]
+struct GeoImage {
+    path: String,
+    name: String,
+    world: Option<String>,
+}
+
+#[tauri::command]
+async fn pick_georef_image(app: AppHandle) -> Option<GeoImage> {
+    let p = pick(&app, "Orthophoto", &["png", "jpg", "jpeg", "tif", "tiff", "webp"])?;
+    let world = ["jgw", "pgw", "tfw", "wld", "jpgw", "pngw", "tifw", "JGW", "PGW", "TFW", "WLD"]
+        .iter()
+        .map(|e| p.with_extension(e))
+        .find(|w| w.is_file())
+        .and_then(|w| std::fs::read_to_string(w).ok());
+    Some(GeoImage { name: file_name(&p), path: p.to_string_lossy().into_owned(), world })
+}
+
+/// Ask for a text file with one of `exts`: world files and control point lists.
+#[tauri::command]
+async fn pick_text(app: AppHandle, label: String, exts: Vec<String>) -> Result<Option<TextFile>, String> {
+    let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
+    let Some(p) = pick(&app, &label, &exts) else { return Ok(None) };
+    let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    Ok(Some(TextFile { name: file_name(&p), path: p.to_string_lossy().into_owned(), text }))
+}
+
+/// Write the GIS layers sent as JSON in the request body to a GeoPackage chosen in a save dialog.
+/// Headers: `x-filename` (percent-encoded). Returns the saved path, or None if cancelled.
+#[tauri::command]
+async fn save_gpkg(app: AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
+    let InvokeBody::Raw(json) = request.body() else { return Err("Expected GIS layers as raw JSON".into()) };
+    let name = request.headers().get("x-filename").and_then(|v| v.to_str().ok()).map(pct_decode).unwrap_or_else(|| "export.gpkg".into());
+    let dlg = app.dialog().file().set_file_name(&name).add_filter("GeoPackage", &["gpkg"]);
+    let Some(target) = dlg.blocking_save_file().and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    trackbench_gpkg::write_json(&target, json)?;
+    Ok(Some(target.to_string_lossy().into_owned()))
+}
+
 /// Files passed at launch that the UI has not opened yet.
 #[tauri::command]
 fn take_pending_files(state: tauri::State<'_, Pending>) -> Vec<String> {
@@ -172,6 +213,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&item("export_xlsx", "Export Survey Workbook…", Some("CmdOrCtrl+E"))?)
         .item(&item("export_csv", "Export Gate Crossings…", None)?)
         .item(&item("export_png", "Export Snapshot…", None)?)
+        .item(&item("export_gpkg", "Export GIS GeoPackage…", None)?)
+        .item(&item("export_geojson", "Export GIS GeoJSON…", None)?)
+        .separator()
+        .item(&item("open_ortho", "Open Orthophoto…", None)?)
         .build()?;
     // Undo is custom so the canvas gets it; text fields fall back to native undo in the UI.
     let edit = SubmenuBuilder::new(app, "Edit")
@@ -187,12 +232,15 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("fit", "Fit Frame", Some("CmdOrCtrl+0"))?)
         .item(&item("play", "Play / Pause", Some("CmdOrCtrl+P"))?)
+        .item(&item("view_toggle", "Camera / Map View", Some("CmdOrCtrl+M"))?)
         .build()?;
     let tools = SubmenuBuilder::new(app, "Tools")
         .item(&item("tool_select", "Select", None)?)
         .item(&item("tool_gate", "Draw Gate", None)?)
         .item(&item("tool_region", "Draw Region", None)?)
         .item(&item("tool_scale", "Add Scale Reference", None)?)
+        .item(&item("tool_line", "Trace Straight Line", None)?)
+        .item(&item("tool_cp", "Place Control Point", None)?)
         .build()?;
 
     let mut menu = MenuBuilder::new(app);
@@ -230,6 +278,9 @@ fn main() {
             pick_project,
             read_file,
             save_file,
+            pick_georef_image,
+            pick_text,
+            save_gpkg,
             take_pending_files
         ])
         .build(tauri::generate_context!())

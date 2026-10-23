@@ -5,7 +5,7 @@ track building, gate drawing, saved state, report filters and the download servi
 
 ```sh
 npm run sync                                   # copy ../ui into src/gen
-python3 test/make_rows.py                      # needs samples/trajectories.csv
+python3 test/make_rows.py                      # needs the validation export (see samples/README.md)
 npx esbuild src/visual.ts --bundle --format=iife --global-name=TBV \
   --outfile=test/visual.bundle.js --loader:.less=empty \
   --alias:powerbi-visuals-api=./test/pbi-stub.js
