@@ -96,12 +96,26 @@ function renderWelcome(){
     <p>TrackBench reads the CSV that DFS Viewer writes from <b>Analysis › Export Trajectories to CSV</b>. Include image coordinates in pixels. Encrypted .tlgx files cannot be read directly.</p>
     <button class="btn primary" data-open="csv">Open trajectory CSV…</button>
     <p>Or drop the CSV onto this window. Shortcut <kbd>${mod}O</kbd>.</p>
+    <p><button class="btn small" data-help>Read the user guide</button></p>
     ${rec.length? `<div class="recent-h">Recent surveys</div><ul class="recent">${rec.map(r=>`<li><button data-recent="${esc(r.path)}"><span>${esc(r.name)}</span><small>${esc(r.path)}${r.n?` · ${fmt(r.n)} tracks`:''}</small></button></li>`).join('')}</ul>`:''}
   </div>`;
   el.hidden=false; $('#exportBtn').disabled=true;
   $('#surveyHead').innerHTML='<b>No survey open</b>';
 }
-$('#welcome').addEventListener('click', e=>{ const o=e.target.closest('[data-open]'); if (o){ openWhat(o.dataset.open); return; } const r=e.target.closest('[data-recent]'); if (r) openPathAny(r.dataset.recent); });
+$('#welcome').addEventListener('click', e=>{ const o=e.target.closest('[data-open]'); if (o){ openWhat(o.dataset.open); return; } if (e.target.closest('[data-help]')){ openGuide(); return; } const r=e.target.closest('[data-recent]'); if (r) openPathAny(r.dataset.recent); });
+/* ---------- user guide ---------- */
+// guide.html opens over the app at the current tab's section, or at the start when no survey is open.
+function openGuide(){
+  const theme=document.documentElement.dataset.theme||'system';
+  $('#guideFrame').src=`guide.html?theme=${theme}#${st.S?st.tab:'start'}`;
+  $('#guideDlg').hidden=false; $('#guideClose').focus();
+}
+function closeGuide(){ $('#guideDlg').hidden=true; }
+function guideOpen(){ return !$('#guideDlg').hidden; }
+$('#helpBtn').onclick=openGuide; $('#guideClose').onclick=closeGuide;
+$('#guideDlg').addEventListener('click', e=>{ if (e.target.id==='guideDlg') closeGuide(); });
+window.addEventListener('message', e=>{ if (e.data==='tb-guide-close') closeGuide(); });
+if (TBBridge.pbi) $('#helpBtn').hidden=true;
 function pWelcomePanel(){
   if (TBBridge.welcomePanelHtml) return TBBridge.welcomePanelHtml();
   return `<div class="sec"><h3>How it works</h3><ol class="steps">
@@ -144,6 +158,7 @@ TBBridge.on('menu', id=>{
     case 'export_gpkg': return doExport('gpkg');
     case 'export_geojson': return doExport('geojson');
     case 'open_ortho': return openWhat('ortho');
+    case 'help_guide': return openGuide();
     case 'view_toggle': return setViewMode(isMap()?'camera':'map');
     case 'undo': { const ae=document.activeElement; if (ae && /^(input|textarea)$/i.test(ae.tagName)) document.execCommand('undo'); else undo(); return; }
     case 'delete': return deleteSel();

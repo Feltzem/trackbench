@@ -186,10 +186,12 @@ $('#zoomIn').onclick=()=>{ const r=cv.getBoundingClientRect(); zoomAt(1.25,r.wid
 $('#zoomOut').onclick=()=>{ const r=cv.getBoundingClientRect(); zoomAt(0.8,r.width/2,r.height/2); };
 window.addEventListener('keydown', e=>{
   const tag=(e.target.tagName||'').toLowerCase(); if (tag==='input'||tag==='select'||tag==='textarea') return;
+  if (guideOpen()){ if (e.key==='Escape') closeGuide(); return; }
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ if (!TBBridge.native){ e.preventDefault(); undo(); } return; }
   if (e.ctrlKey||e.metaKey) return;
   if (e.key===' '){ if (!spaceDown && !e.repeat){ spaceDown=true; spaceUsed=false; } e.preventDefault(); return; }
   const k=e.key.toLowerCase();
+  if (k==='f1'){ e.preventDefault(); openGuide(); return; }
   if (k==='v') setTool('select'); else if (k==='g') setTool('gate'); else if (k==='r') setTool('region'); else if (k==='m') setTool('scale'); else if (k==='h') setTool('pan'); else if (k==='f') fitView();
   else if (k==='l') setTool('line'); else if (k==='c') setTool('cp'); else if (k==='t') setViewMode(isMap()?'camera':'map');
   else if (k==='p') togglePlay();
