@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrackBench user guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+  body.guide-page{overflow:auto;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.55}
+  .guide-layout{display:grid;grid-template-columns:200px minmax(0,1fr);max-width:1040px;margin:0 auto}
+  .guide-toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:26px 16px 26px 22px;border-right:1px solid var(--line)}
+  .guide-toc p{margin:0 0 10px;font:600 12px/1 var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .guide-toc ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+  .guide-toc a{display:block;padding:5px 8px;border-radius:5px;color:var(--ink-2);text-decoration:none;font-size:14px}
+  .guide-toc a:hover{background:var(--surface-2);color:var(--ink)}
+  .guide-main{min-width:0;max-width:74ch;padding:28px 34px 72px}
+  h1{font:700 28px/1.2 var(--f-display);margin:0 0 8px;letter-spacing:.005em}
+  h2{font:600 22px/1.25 var(--f-display);margin:44px 0 10px;padding-top:18px;border-top:1px solid var(--line)}
+  h3{font:600 16px/1.3 var(--f-display);margin:22px 0 6px}
+  section{scroll-margin-top:12px}
+  p,li{margin:0 0 10px}
+  ul,ol{padding-left:22px;margin:0 0 12px}
+  li{margin-bottom:4px}
+  .lede{font-size:16px;color:var(--ink-2)}
+  kbd{font:500 12px/1 var(--f-mono);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:4px;padding:2px 5px;background:var(--surface);color:var(--ink);white-space:nowrap}
+  /* styles.css sets app tables to right-aligned, mono and nowrap, so the guide resets them. */
+  table{width:100%;border-collapse:collapse;margin:6px 0 16px}
+  th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--line);white-space:normal;font:400 14px/1.45 var(--f-body);color:var(--ink)}
+  th{font:600 12px/1.2 var(--f-display);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);background:none;position:static}
+  dt{font-weight:600;margin-top:10px}
+  dd{margin:2px 0 0 0;color:var(--ink-2)}
+  @media (max-width:720px){
+    .guide-layout{grid-template-columns:1fr}
+    .guide-toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:18px 16px}
+    .guide-toc ol{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .guide-main{padding:20px 16px 56px}
+  }
+</style>
+<script>
+  // The app passes its theme as ?theme=light or ?theme=dark. System is the default.
+  (function(){
+    var t=new URLSearchParams(location.search).get('theme');
+    if (t==='light'||t==='dark') document.documentElement.dataset.theme=t;
+  })();
+</script>
+</head>
+<body class="guide-page">
+<div class="guide-layout">
+  <nav class="guide-toc" aria-label="Contents">
+    <p>Contents</p>
+    <ol>
+      <li><a href="#start">Get started</a></li>
+      <li><a href="#screen">The screen</a></li>
+      <li><a href="#gates">Gates</a></li>
+      <li><a href="#regions">Regions</a></li>
+      <li><a href="#insights">Insights</a></li>
+      <li><a href="#counts">Counts</a></li>
+      <li><a href="#movements">Movements</a></li>
+      <li><a href="#speeds">Speeds</a></li>
+      <li><a href="#safety">Safety</a></li>
+      <li><a href="#tracks">Tracks</a></li>
+      <li><a href="#setup">Setup</a></li>
+      <li><a href="#calibrate">Calibrate</a></li>
+      <li><a href="#style">Style</a></li>
+      <li><a href="#export">Save and export</a></li>
+      <li><a href="#shortcuts">Keyboard and mouse</a></li>
+      <li><a href="#terms">Terms</a></li>
+      <li><a href="#trouble">Troubleshooting</a></li>
+    </ol>
+  </nav>
+
+  <main class="guide-main">
+    <h1>TrackBench user guide</h1>
+    <p class="lede">TrackBench analyses surveys exported from DataFromSky (DFS) Viewer. You draw gates and regions over the camera view. TrackBench then counts objects, finds peak hours and movements, measures speeds and waiting times, and screens for near misses. With a calibrated camera, it also maps tracks to the ground in NZTM2000 and exports GIS layers.</p>
+
+    <section id="start">
+      <h2>Get started</h2>
+
+      <h3>1. Export the trajectories from DFS Viewer</h3>
+      <ol>
+        <li>Choose <b>Analysis › Export Trajectories to CSV</b>.</li>
+        <li>Include all object types and the whole video, with image coordinates in pixels.</li>
+        <li>Keep the default file name. TrackBench reads the survey date and start time from its <code>YYYYMMDD_HHMMSS</code> part.</li>
+      </ol>
+      <p>TrackBench cannot open the encrypted <code>.tlgx</code> file. Open the CSV instead.</p>
+
+      <h3>2. Open the CSV</h3>
+      <p>Use any of these:</p>
+      <ul>
+        <li><b>Open › Trajectory CSV</b>, or <kbd>⌘O</kbd> (<kbd>Ctrl+O</kbd> on Windows).</li>
+        <li>Drop the file on the window.</li>
+        <li>Choose it under <b>Recent surveys</b> on the welcome screen.</li>
+      </ul>
+      <p>A 12-hour survey loads in a second or two. Gates, regions and calibration from the previous survey carry over. Check them against the new survey before you trust the counts. Track exclusions do not carry over.</p>
+
+      <h3>3. Add a background frame</h3>
+      <p>Use <b>Open › Background frame</b> (<kbd>⌘⇧O</kbd> or <kbd>Ctrl+Shift+O</kbd>). Choose a clean still from the survey video. The frame sits under the tracks and makes gates easier to place. Frames are not saved in the project, so load one again each time you reopen the survey.</p>
+
+      <h3>4. Draw a gate</h3>
+      <p>Press <kbd>G</kbd>, then drag across a path or road. Arrows on the gate show its two counted directions. The gate counts every object that crosses it, in both directions.</p>
+    </section>
+
+    <section id="screen">
+      <h2>The screen</h2>
+      <p>The window has five parts: the header, the tool rail, the stage, the timeline and the side panel.</p>
+
+      <h3>Header</h3>
+      <ul>
+        <li>The survey name, date, time window and object count.</li>
+        <li><b>Open</b> and <b>Export</b> menus.</li>
+        <li>The <b>?</b> button, which opens this guide at the tab you are on.</li>
+      </ul>
+
+      <h3>Tool rail</h3>
+      <p>The tools are Select (<kbd>V</kbd>), Draw gate (<kbd>G</kbd>), Draw region (<kbd>R</kbd>), Scale reference (<kbd>M</kbd>), Trace straight line (<kbd>L</kbd>), Control point (<kbd>C</kbd>) and Pan (<kbd>H</kbd>). Below them are Fit (<kbd>F</kbd>), which centres the tracks and frame, and Undo.</p>
+
+      <h3>Stage</h3>
+      <ul>
+        <li><b>View</b> switches between Camera and Map (<kbd>T</kbd>). The map is a top-down view in metres, north up. It needs four control points or an orthophoto. See <a href="#calibrate">Calibrate</a>.</li>
+        <li><b>Show</b> turns layers on and off. Volume heat shows where objects pass. Dwell heat shows where they stay. Speed map shows mean speed by cell. Track ends marks where tracks start and finish. Interactions marks close encounters. Ground grid appears once the camera is calibrated.</li>
+        <li><b>Modes</b> lists each mode with its count in the time window. Click a mode to hide it from the stage and from every analysis.</li>
+      </ul>
+      <p>Hover over a track to highlight it. Click a track to open its card, which has <b>Inspect and correct</b>, <b>Zoom to track</b>, <b>Replay</b> and <b>Exclude from counts</b>.</p>
+
+      <h3>Timeline</h3>
+      <p>The timeline shows objects by time of day. Drag across it to choose a time window. Drag a window edge to resize it, or drag inside the window to move it. Double-click to reset to the whole survey. Click to move the playhead. The play button and the speed menu (5×, 20×, 60×, 300×) replay the movement.</p>
+      <p>The time window limits every tab, the map and the exports.</p>
+
+      <h3>Side panel</h3>
+      <p>The panel has ten tabs: Insights, Counts, Movements, Speeds, Regions, Safety, Tracks, Calibrate, Setup and Style. Each tab uses the same time window, visible modes, exclusions and active saved selection.</p>
+    </section>
+
+    <section id="gates">
+      <h2>Gates</h2>
+      <p>A gate is a line across a path. It counts each object that crosses it.</p>
+
+      <h3>Draw and edit</h3>
+      <ul>
+        <li>Press <kbd>G</kbd> and drag across the path. Short drags are ignored.</li>
+        <li>Click a gate to select it. Drag an end to move that end. Drag the middle to move the whole gate.</li>
+        <li>Press <kbd>Delete</kbd> or <kbd>Backspace</kbd> to remove the selected gate. Undo brings it back.</li>
+      </ul>
+
+      <h3>Name the directions and set roles</h3>
+      <p>In <b>Setup</b>, name each direction, such as Northbound. Then set the role of each direction:</p>
+      <ul>
+        <li><b>Entry</b> and <b>Exit</b> let the Movements tab find one-sided movements, such as an object that enters the survey area and never leaves it.</li>
+        <li><b>Unclassified</b> is the default.</li>
+      </ul>
+      <p>Use <b>Swap directions</b> if the arrows point the wrong way.</p>
+
+      <h3>Placement check</h3>
+      <p>TrackBench shifts each gate by 8 px and stretches it by up to 15 px, then recounts. A gate whose count changes by more than 8% is marked <b>Sensitive</b>. This usually means one end sits in a busy stream. Move that end to a quieter spot.</p>
+
+      <h3>Counting rule</h3>
+      <p>The Counts tab sets how a gate counts. <b>Each object once</b> counts an object once per gate, at its first crossing. This matches the DFS Viewer count. <b>Every crossing</b> counts each crossing, so an object that loops back counts again.</p>
+    </section>
+
+    <section id="regions">
+      <h2>Regions</h2>
+      <p>A region measures what happens inside an area, such as a kerb, a footpath or a waiting area.</p>
+      <p>Press <kbd>R</kbd> and click each corner. Finish with a double-click, with <kbd>Enter</kbd>, or by clicking the first corner. A region needs at least three corners. While you draw, <kbd>Backspace</kbd> removes the last corner, and <kbd>Esc</kbd> cancels.</p>
+
+      <h3>Region figures</h3>
+      <p>The Regions tab shows one block for each region:</p>
+      <ul>
+        <li><b>Entered</b> counts the objects that entered the region in the time window, by mode.</li>
+        <li><b>Time inside</b> gives the median and 85th percentile.</li>
+        <li><b>Stopped 2 s+</b> gives the share of visits with two seconds or more stopped. It also gives the median and 85th percentile wait.</li>
+        <li><b>Most at once</b> gives the largest number inside at one time.</li>
+      </ul>
+      <p><b>Counts as stopped below</b> sets the stop speed. Speeds below it count as stopped. The default is 1.5 km/h on a calibrated survey.</p>
+    </section>
+
+    <section id="insights">
+      <h2>Insights</h2>
+      <p>The Insights tab summarises the time window.</p>
+      <ul>
+        <li>Four figures: objects tracked by mode, the peak hour at the busiest gate with its PHF, the share of objects counted at a gate, and mean speed.</li>
+        <li>The mode split and the activity through the day.</li>
+        <li><b>Findings</b>, which are short notes on what the data shows.</li>
+      </ul>
+      <p>Click a finding to go to the matching tab, select a gate, or highlight its tracks on the map. Each finding has one of four tags. <b>Insight</b> is a fact about the data. <b>Check</b> means look again before you rely on it. <b>Safety</b> flags close interactions. <b>Clear</b> reports a safety check that found nothing close.</p>
+      <p>Findings cover strongly tidal flow, where more than 65% of a gate's objects travel one way. They also cover sensitive gates, likely track breaks, very short tracks, close interactions and waiting at regions.</p>
+    </section>
+
+    <section id="counts">
+      <h2>Counts</h2>
+      <ul>
+        <li>Pick a gate, or <b>All gates (sum)</b>. Pick an interval of 5, 10, 15, 30 or 60 minutes.</li>
+        <li>The chart stacks objects by mode in each interval.</li>
+        <li>For one gate, the <b>By interval</b> table shows each direction. Peak hour rows are shaded.</li>
+        <li><b>By mode</b> shows the split for that gate.</li>
+        <li><b>Gate summary</b> lists every gate. Click a row to open that gate.</li>
+      </ul>
+      <p>The peak hour is the busiest rolling 60-minute period, measured in 15-minute steps. The peak hour factor (PHF) is the peak hour volume divided by four times the busiest 15-minute volume. A PHF near 1 means traffic is steady. A low PHF means demand is bunched into short bursts.</p>
+    </section>
+
+    <section id="movements">
+      <h2>Movements</h2>
+
+      <h3>Movement quality</h3>
+      <p>The movement quality table sorts observed tracks into six categories. Each category is a share of the eligible tracks, and the shares add to 100%.</p>
+      <ul>
+        <li>Complete entry to exit</li>
+        <li>Entry only, and Exit only</li>
+        <li>No gate crossed</li>
+        <li>Ambiguous sequence</li>
+        <li>Unclassified boundary</li>
+      </ul>
+      <p>An incomplete track is not always an error. A cropped time window or view can cut off the start or end of a track. Treat these categories as review flags, not corrected counts.</p>
+
+      <h3>Origin–destination and routes</h3>
+      <p>The origin–destination table compares the first gate a track crosses with the last. Diagonal cells hold objects that crossed only one gate. Click a cell to highlight its tracks. The routes table lists each full sequence of gates with its share. Click a route to highlight it.</p>
+
+      <h3>Candidate track fragments</h3>
+      <p>A fragment candidate is a pair of nearby tracks of the same mode that may be one object split in two, often by occlusion. The score ranks candidates by endpoint distance, time gap and heading. It is a ranking, not a probability. Check the pair on the Tracks tab before you merge it.</p>
+
+      <h3>Review and breakdowns</h3>
+      <p>Track findings and fragment candidates each have a review status and a note. The breakdowns by mode and by interval sit in collapsed sections below.</p>
+    </section>
+
+    <section id="speeds">
+      <h2>Speeds</h2>
+      <p>Without calibration, speeds are in kpx/h, the unit DFS uses. Pixel speeds shrink with distance from the camera, so compare gates with care. Add a scale reference, or calibrate the camera, to get km/h.</p>
+      <ul>
+        <li><b>Crossing speed by gate</b> gives the mean, median and 85th percentile for each gate and mode. Each speed is read at the moment the object crosses the gate.</li>
+        <li><b>Speed distribution</b> shows the crossing speeds at one gate as a histogram.</li>
+        <li><b>Whole-track mean speed</b> gives the average speed of each mode over its whole track.</li>
+      </ul>
+    </section>
+
+    <section id="safety">
+      <h2>Safety</h2>
+      <p>The Safety tab screens for near misses. It uses post-encroachment time (PET), which is the gap in time between one object leaving a spot and another object arriving there. A smaller PET means a closer encounter. Pairs moving in nearly the same direction are ignored.</p>
+      <ul>
+        <li><b>PET up to</b> sets the cut-off, from 1 to 5 seconds. The default is 2 seconds.</li>
+        <li><b>Pairs</b> limits the screen to mixed modes, such as a pedestrian and a car, or includes all pairs.</li>
+        <li>The events table lists each interaction. Click a row to jump to it and replay it. Events under 1 second are the closest and show in red.</li>
+      </ul>
+      <p>On a calibrated survey, PET uses ground cells, 1 m across by default. Without calibration, it uses 24 px image cells.</p>
+      <p>Treat each event as a candidate for review. Record your review in the table, and check the event against the source video.</p>
+    </section>
+
+    <section id="tracks">
+      <h2>Tracks</h2>
+
+      <h3>Saved selections</h3>
+      <p>The <b>Analyse</b> menu on the Tracks tab limits the whole app to one saved selection. Click <b>New</b> to build one. You can set:</p>
+      <ul>
+        <li>Modes. If none is ticked, all modes match.</li>
+        <li>Seen after and seen before, as clock times.</li>
+        <li>Gates crossed in order, each with a direction or either direction.</li>
+        <li>Regions entered.</li>
+        <li>Ranges for mean speed, duration and length.</li>
+        <li>Quality flags. A track matches if it has any of them.</li>
+      </ul>
+      <p><b>Save and analyse</b> keeps the selection. You can also save a highlighted group of tracks from the map legend, using <b>Save as selection</b>.</p>
+
+      <h3>Track table</h3>
+      <p>Search by ID, mode, gate or flag, and click a column header to sort. Excluded tracks stay in the list, greyed out, so you can include them again.</p>
+
+      <h3>Track inspector</h3>
+      <p>Select a track on the map or in the table. The inspector shows its times, length, mean speed, gates crossed and flags. Three charts show speed, acceleration and heading over time. Lines mark gate crossings. Shaded bands mark time inside a region. Click a chart to move the playhead.</p>
+
+      <h3>Review</h3>
+      <p>Each track, interaction and fragment can be set to Open, Confirmed, Rejected or Noted, with a note. TrackBench records your reviewer name, from Setup, and the time of the change.</p>
+
+      <h3>Corrections</h3>
+      <dl>
+        <dt>Reclassify</dt>
+        <dd>Changes the track's mode.</dd>
+        <dt>Split at playhead</dt>
+        <dd>Cuts the track into two at the playhead. Move the playhead inside the track first. The button is off until you do.</dd>
+        <dt>Exclude from counts</dt>
+        <dd>Removes the track from every count. <b>Include again</b> reverses this.</dd>
+        <dt>Merge</dt>
+        <dd>Joins the track with another track. The gap between them is not counted. Tick <b>Bridge gap</b> to count crossings and distance in the gap.</dd>
+      </dl>
+      <p>Each correction goes into the corrections list, in order. <b>Remove</b> deletes one correction and reapplies the rest. The source CSV never changes.</p>
+    </section>
+
+    <section id="setup">
+      <h2>Setup</h2>
+      <ul>
+        <li><b>Survey</b> holds the name, location, date and video start time. Your reviewer name goes on reviews and corrections, and stays on this computer. The minimum detection score hides tracks with a lower score.</li>
+        <li><b>Gates</b> lists each gate with its count, directions, roles and placement check.</li>
+        <li><b>Calibration</b> summarises the ground calibration status.</li>
+        <li><b>Data quality</b> sets the short-path thresholds, for duration in seconds and for length in metres or pixels. A track is flagged when it falls below either threshold. Each flag has a <b>Highlight</b> button, and some have <b>Exclude</b>. <b>Restore all</b> brings back every excluded track.</li>
+        <li><b>Project</b> saves and opens a project file.</li>
+      </ul>
+      <p>The Gates for Power Query box is for the Power BI visual. You can ignore it in the desktop app.</p>
+    </section>
+
+    <section id="calibrate">
+      <h2>Calibrate</h2>
+      <p>Calibration turns image positions into ground positions. Once it is done, speeds are in km/h, the map view works, and GIS export is available. Calibrate in three steps.</p>
+
+      <h3>1. Lens</h3>
+      <p>Choose a lens model:</p>
+      <ul>
+        <li><b>Standard</b> suits fixed CCTV cameras, which often still show some barrel distortion.</li>
+        <li><b>Fisheye</b> suits ultra-wide cameras, where straight kerbs bend strongly.</li>
+        <li><b>None</b> applies no correction.</li>
+      </ul>
+      <p>Then trace straight features, such as kerbs, lane lines and building edges. Press <kbd>L</kbd>, click at least three points along one straight feature, and double-click to finish. Trace two or more long lines across different parts of the frame, near the edges where distortion is strongest. Then choose <b>Fit lens from N lines</b>. The panel shows straightness before and after the fit. You can also type in values from an OpenCV calibration.</p>
+      <p>Fit the lens before you place control points. A later lens change moves every ground position.</p>
+
+      <h3>2. Control points</h3>
+      <p>Place at least four control points spread across the area you analyse.</p>
+      <ol>
+        <li>Press <kbd>C</kbd> and click a feature in the camera view that you can also find on a map, such as a kerb corner or a road marking.</li>
+        <li>Give the point its ground position. Click it on the orthophoto in the map view, type its easting and northing, or import a CSV with the columns name, image x, image y, easting and northing.</li>
+      </ol>
+      <p>The table shows two errors for each point. <b>Error</b> is the gap between the entered position and where the camera model puts the image point. <b>Held out</b> is the error when that point is left out of the fit. A held-out error much larger than the error suggests that one point is wrong, or that the points do not lie on one flat ground plane.</p>
+      <p>Tracks are mapped within a set distance of the control points' centre. Add points further out to map more of the scene.</p>
+      <p>Choose the coordinate system at the top of the section. NZTM2000 gives real-world coordinates. The local option keeps coordinates in metres from a local origin, which cannot be placed on a world map. GeoJSON export needs NZTM2000.</p>
+
+      <h3>3. Orthophoto</h3>
+      <p>An orthophoto is an aerial image with a world file (<code>.jgw</code>, <code>.pgw</code> or <code>.tfw</code>) that places it on the ground. Use JPEG or PNG. You can export one from QGIS over the LINZ aerial basemap, or download imagery from the LINZ Data Service. The map view uses it to place control points. The image is not saved in the project, so reload it when you reopen the survey. TIFF works only on macOS.</p>
+
+      <h3>Scale references</h3>
+      <p>Press <kbd>M</kbd> and drag along something of known length, such as a lane width or a marked crossing. Type its length in metres in the Scale references section.</p>
+      <ul>
+        <li>Without control points, TrackBench scales speeds from these references.</li>
+        <li>With control points, each reference is a check. The panel shows the length the camera model measures. It warns when the two differ by more than 5%.</li>
+      </ul>
+
+      <h3>Analysis settings</h3>
+      <ul>
+        <li><b>Smoothing window (s)</b> sets how much positions are smoothed before speed, acceleration and heading are calculated. A longer window reduces jitter but blurs quick changes.</li>
+        <li><b>PET cell size (m)</b> sets the grid size for the Safety tab.</li>
+        <li><b>Fragment link distance (m)</b> sets how close two track ends must be to form a fragment candidate.</li>
+        <li><b>GIS export includes every track point</b> adds a track points layer to the GIS export.</li>
+      </ul>
+    </section>
+
+    <section id="style">
+      <h2>Style</h2>
+      <ul>
+        <li><b>Appearance</b> chooses System, Light or Dark. The camera stage stays dark in both themes.</li>
+        <li><b>Modes</b> renames, recolours, and shows or hides each mode. Mode labels appear in the exports.</li>
+        <li><b>Tracks</b> colours tracks by mode, speed or time of day, and sets line width and opacity.</li>
+        <li><b>Heat maps</b> sets the colour, smoothing and intensity.</li>
+        <li><b>Background</b> shows or hides the frame, sets its brightness, and loads a frame.</li>
+        <li><b>Gates and labels</b> sets the gate and region colours, the label size, and whether counts show on the map.</li>
+      </ul>
+      <p><b>Reset style</b> restores the defaults.</p>
+    </section>
+
+    <section id="export">
+      <h2>Save and export</h2>
+
+      <h3>Saving</h3>
+      <ul>
+        <li>TrackBench saves gates, regions, calibration, corrections, selections, reviews, thresholds and exclusions automatically. Each survey file name has its own saved set, kept on this computer.</li>
+        <li><b>File › Save Project</b> (<kbd>⌘S</kbd> or <kbd>Ctrl+S</kbd>) writes a <code>.trackbench.json</code> file. Use it to reuse the setup on another day at the same site, or on another computer.</li>
+        <li>To apply a project file, open the survey first, then choose <b>Open › Project file</b>. The project's gates and settings then apply to the open survey.</li>
+        <li>Background frames and orthophotos are not saved in the project.</li>
+      </ul>
+
+      <h3>Exports</h3>
+      <p>Exports are in the <b>Export</b> menu. The desktop app also lists them under <b>File</b>. The workbook, the crossings file and the snapshot follow the current time window, visible modes and active selection.</p>
+      <table>
+        <thead><tr><th>Output</th><th>Contents</th></tr></thead>
+        <tbody>
+          <tr><td>Survey workbook (.xlsx)</td><td>Overview, counts by interval, gate statistics, origin–destination matrix, routes, movements, track QA, fragment candidates, regions, interactions, tracks and corrections. Review columns are included.</td></tr>
+          <tr><td>Gate crossing events (.csv)</td><td>One row per crossing, with track, mode, gate, direction, clock and video time, speed and image position. Once calibrated, it adds easting, northing, longitude and latitude.</td></tr>
+          <tr><td>Snapshot (.png)</td><td>The full frame with tracks, gates, a legend and survey details.</td></tr>
+          <tr><td>Project file (.json)</td><td>The same content as Save Project.</td></tr>
+          <tr><td>GIS: GeoPackage (.gpkg)</td><td>Tracks, gate crossings, interactions, gates, regions and control points in the project's coordinate system, plus track points when enabled. Desktop app only. Needs a calibrated camera.</td></tr>
+          <tr><td>GIS: GeoJSON (.geojson)</td><td>The same layers in WGS84 longitude and latitude. Needs a calibrated camera and NZTM2000.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="shortcuts">
+      <h2>Keyboard and mouse</h2>
+
+      <h3>Keys</h3>
+      <table>
+        <thead><tr><th>Key</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>V</kbd></td><td>Select and move</td></tr>
+          <tr><td><kbd>G</kbd></td><td>Draw a gate</td></tr>
+          <tr><td><kbd>R</kbd></td><td>Draw a region</td></tr>
+          <tr><td><kbd>M</kbd></td><td>Add a scale reference</td></tr>
+          <tr><td><kbd>L</kbd></td><td>Trace a straight line</td></tr>
+          <tr><td><kbd>C</kbd></td><td>Place a control point</td></tr>
+          <tr><td><kbd>H</kbd></td><td>Pan</td></tr>
+          <tr><td><kbd>F</kbd></td><td>Fit tracks and frame to the view</td></tr>
+          <tr><td><kbd>T</kbd></td><td>Switch between Camera and Map</td></tr>
+          <tr><td><kbd>P</kbd> or <kbd>Space</kbd> (tap)</td><td>Play or pause</td></tr>
+          <tr><td><kbd>Space</kbd> (hold) and drag</td><td>Pan</td></tr>
+          <tr><td><kbd>Enter</kbd></td><td>Finish a region or a line</td></tr>
+          <tr><td><kbd>Delete</kbd> or <kbd>Backspace</kbd></td><td>Remove the selected item. While drawing, remove the last point.</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Cancel a drawing, or clear the selection and any highlight</td></tr>
+          <tr><td><kbd>⌘Z</kbd> or <kbd>Ctrl+Z</kbd></td><td>Undo</td></tr>
+          <tr><td><kbd>F1</kbd></td><td>Open this guide</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Menu shortcuts in the desktop app</h3>
+      <table>
+        <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>⌘O</kbd> or <kbd>Ctrl+O</kbd></td><td>Open a trajectory CSV</td></tr>
+          <tr><td><kbd>⌘⇧O</kbd> or <kbd>Ctrl+Shift+O</kbd></td><td>Open a background frame</td></tr>
+          <tr><td><kbd>⌘S</kbd> or <kbd>Ctrl+S</kbd></td><td>Save the project</td></tr>
+          <tr><td><kbd>⌘E</kbd> or <kbd>Ctrl+E</kbd></td><td>Export the survey workbook</td></tr>
+          <tr><td><kbd>⌘0</kbd> or <kbd>Ctrl+0</kbd></td><td>Fit the frame</td></tr>
+          <tr><td><kbd>⌘P</kbd> or <kbd>Ctrl+P</kbd></td><td>Play or pause</td></tr>
+          <tr><td><kbd>⌘M</kbd> or <kbd>Ctrl+M</kbd></td><td>Switch between Camera and Map</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Mouse and trackpad</h3>
+      <ul>
+        <li>Scroll or pinch to zoom.</li>
+        <li>With Select, drag empty space to pan. Middle-drag also pans.</li>
+        <li>Click a track to open its card. Hover over a track to highlight it.</li>
+        <li>Drag a gate or a region to move it.</li>
+        <li>Drag across the timeline to choose a time window.</li>
+      </ul>
+    </section>
+
+    <section id="terms">
+      <h2>Terms</h2>
+      <dl>
+        <dt>Object and track</dt>
+        <dd>An object is one thing the DFS tracker followed through the video. Its path is the track.</dd>
+        <dt>Mode</dt>
+        <dd>The class given to a track: Pedestrian, Bicycle, E-scooter, Motorcycle, Car, Medium vehicle, Heavy vehicle, Bus or Undefined.</dd>
+        <dt>Gate and direction</dt>
+        <dd>A gate is a line that counts objects crossing it. Each gate has two directions.</dd>
+        <dt>Region</dt>
+        <dd>An area that measures entries, time inside and waiting.</dd>
+        <dt>Entry and exit</dt>
+        <dd>Roles given to gate directions, used to find one-sided movements.</dd>
+        <dt>Peak hour and PHF</dt>
+        <dd>The busiest rolling hour, and the peak hour factor that describes how bunched that demand is. See Counts.</dd>
+        <dt>PET</dt>
+        <dd>Post-encroachment time, the gap in time between one object leaving a spot and another arriving there.</dd>
+        <dt>Origin–destination (OD)</dt>
+        <dd>The first and last gates a track crosses.</dd>
+        <dt>Fragment</dt>
+        <dd>A track that is probably part of another track of the same object.</dd>
+        <dt>Short path</dt>
+        <dd>A track shorter than the duration or length threshold set in Setup.</dd>
+        <dt>Control point</dt>
+        <dd>A feature with a known image position and ground position. The camera model is fitted to these.</dd>
+        <dt>RMS error and held-out error</dt>
+        <dd>The typical gap between the camera model and the control points, and the gap for a point left out of the fit. Lower is better.</dd>
+        <dt>Orthophoto and world file</dt>
+        <dd>An orthophoto is a georeferenced aerial image. Its world file (<code>.jgw</code>, <code>.pgw</code>, <code>.tfw</code>) places it on the ground.</dd>
+        <dt>Saved selection</dt>
+        <dd>A named filter that limits the whole app to matching tracks.</dd>
+      </dl>
+    </section>
+
+    <section id="trouble">
+      <h2>Troubleshooting</h2>
+      <dl>
+        <dt>The file will not open, and says it is encrypted</dt>
+        <dd>The <code>.tlgx</code> file is encrypted. Export the CSV from DFS Viewer instead.</dd>
+        <dt>Clock times are wrong</dt>
+        <dd>The video start time comes from the file name. A name without a timestamp starts at 00:00:00. Set <b>Video start time</b> in Setup.</dd>
+        <dt>The background frame looks stretched</dt>
+        <dd>TrackBench stretches a frame to the survey's pixel size. Use a still from the survey video at the survey's resolution.</dd>
+        <dt>The map view will not open</dt>
+        <dd>It needs four control points, or an orthophoto.</dd>
+        <dt>The orthophoto does not show after reopening</dt>
+        <dd>Load the image again. Orthophotos are not saved in the project.</dd>
+        <dt>An orthophoto will not load</dt>
+        <dd>It needs a world file with six numbers. Use JPEG or PNG. TIFF works only on macOS.</dd>
+        <dt>GIS export is unavailable</dt>
+        <dd>It needs a calibrated camera with four or more control points. GeoJSON also needs NZTM2000.</dd>
+        <dt>Speeds show kpx/h</dt>
+        <dd>The survey is not calibrated. Add a scale reference or control points.</dd>
+        <dt>Gates or calibration look wrong for this survey</dt>
+        <dd>They carried over from the previous survey. Check them against the camera view.</dd>
+        <dt>Very many short tracks</dt>
+        <dd>Adjust the thresholds in Setup, or exclude the short paths.</dd>
+        <dt>TrackBench does not show the video</dt>
+        <dd>The app works from the trajectory CSV and the background frame. Check events and tracks against the source video in DFS Viewer.</dd>
+      </dl>
+    </section>
+  </main>
+</div>
+<script>
+  // Escape closes the guide when focus is inside it. The app window cannot see those key presses.
+  document.addEventListener('keydown', function(e){
+    if (e.key==='Escape' && window.parent!==window) window.parent.postMessage('tb-guide-close','*');
+  });
+</script>
+</body>
+</html>

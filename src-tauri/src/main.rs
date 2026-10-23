@@ -260,7 +260,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         menu = menu.item(&app_menu);
     }
     let window = SubmenuBuilder::new(app, "Window").minimize().fullscreen().close_window().build()?;
-    menu.item(&file).item(&edit).item(&view).item(&tools).item(&window).build()
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&item("help_guide", "TrackBench User Guide", Some("F1"))?)
+        .build()?;
+    menu.item(&file).item(&edit).item(&view).item(&tools).item(&window).item(&help).build()
 }
 
 fn main() {

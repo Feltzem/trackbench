@@ -18,6 +18,7 @@
     </div>
     <div class="survey" id="surveyHead"></div>
     <div class="actions">
+      <button class="btn ghost" id="helpBtn" title="TrackBench user guide (F1)" aria-label="TrackBench user guide"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.1 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.7.6-.7 1.2M8 11.6v.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
       <div class="menu">
         <button class="btn" id="openBtn" aria-haspopup="true" aria-expanded="false">
           <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14v7.5H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Open</button>
@@ -88,6 +89,12 @@
       <div class="pbody" id="pbody"></div>
     </aside>
   </main>
+</div>
+<div class="guide-overlay" id="guideDlg" hidden>
+  <div class="guide-dlg" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="guide-bar"><b id="guideTitle">TrackBench user guide</b><button class="btn small ghost" id="guideClose">Close</button></div>
+    <iframe id="guideFrame" title="TrackBench user guide"></iframe>
+  </div>
 </div>
 <div id="tip" hidden></div>
 <script src="js/geo.js"></script>

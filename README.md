@@ -75,6 +75,7 @@ trackbench/
 │   └── icons/
 ├── ui/                       Interface: HTML, CSS, JS. No build step.
 │   ├── index.html
+│   ├── guide.html            In-app user guide (Help menu, F1, the ? button)
 │   └── js/
 │       ├── bridge.js         Native calls (Tauri) or browser fallbacks
 │       ├── geo.js            Lens models, ground homography, NZTM2000, world files, smoothing
