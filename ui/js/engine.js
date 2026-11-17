@@ -3,7 +3,8 @@ const TB = (() => {
   const G = typeof TBGeo!=='undefined' ? TBGeo : require('./geo.js');
   const CLASS_ORDER = ['pedestrian','bicycle','e_scooter','motorcycle','car','medium_vehicle','heavy_vehicle','bus','undefined'];
   const CLASS_LABEL = {pedestrian:'Pedestrian',bicycle:'Bicycle',e_scooter:'E-scooter',motorcycle:'Motorcycle',car:'Car',medium_vehicle:'Medium vehicle',heavy_vehicle:'Heavy vehicle',bus:'Bus',undefined:'Undefined'};
-  const CLASS_COLOUR = {pedestrian:'#ec5fa6',bicycle:'#2fc28a',e_scooter:'#2bb3c9',motorcycle:'#f2b01e',car:'#4a95ec',medium_vehicle:'#9b8cf0',heavy_vehicle:'#ee5a59',bus:'#f07a3a',undefined:'#a3aaa7'};
+  // Pedestrian, bicycle, bus and car follow the HCC DFS render standard (OPT-HCC-SURV-SPEC).
+  const CLASS_COLOUR = {pedestrian:'#AC03C8',bicycle:'#5EBB4C',e_scooter:'#2bb3c9',motorcycle:'#f2b01e',car:'#0072BC',medium_vehicle:'#9b8cf0',heavy_vehicle:'#ee5a59',bus:'#F2911C',undefined:'#a3aaa7'};
 
   function normClass(s){
     s = String(s||'').trim().toLowerCase().replace(/[\s\-]+/g,'_');
@@ -35,8 +36,37 @@ const TB = (() => {
 
   function parseStartFromName(name){
     const m = /(20\d{2})(\d{2})(\d{2})[_\-T ]?(\d{2})(\d{2})(\d{2})/.exec(name||'');
-    if (!m) return null;
-    return {date:`${m[1]}-${m[2]}-${m[3]}`, time:`${m[4]}:${m[5]}:${m[6]}`};
+    if (m) return {date:`${m[1]}-${m[2]}-${m[3]}`, time:`${m[4]}:${m[5]}:${m[6]}`};
+    // A date with no time, e.g. 20261029.csv: the start time is set in Setup.
+    const d = /(?:^|\D)(20\d{2})(\d{2})(\d{2})(?:\D|$)/.exec(name||'');
+    return d ? {date:`${d[1]}-${d[2]}-${d[3]}`, time:null} : null;
+  }
+
+  /* ---------- several survey days as one survey ---------- */
+  // Days since 1970-01-01 for a YYYY-MM-DD date, or null.
+  function dayNumber(date){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date||''); return m ? Math.round(Date.UTC(+m[1],+m[2]-1,+m[3])/86400000) : null; }
+  function dayIso(n){ return new Date(n*86400000).toISOString().slice(0,10); }
+  // parts: [{S, date:'YYYY-MM-DD', name}] from the same camera. Track times become seconds from the
+  // first day's video start plus 86400 per calendar day, so clock time and day both follow from t.
+  // opt.keep(cls) drops classes; opt.copy detaches the kept arrays from the loaded buffers.
+  function mergeDays(parts, opt={}){
+    const ps=parts.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+    const d0=dayNumber(ps[0].date), tracks=[]; let width=0, height=0;
+    for (const p of ps){
+      const off=(dayNumber(p.date)-d0)*86400;
+      width=Math.max(width,p.S.width); height=Math.max(height,p.S.height);
+      for (const tr of p.S.tracks){
+        if (opt.keep && !opt.keep(tr.cls)) continue;
+        const t=new Float64Array(tr.n); for (let j=0;j<tr.n;j++) t[j]=tr.t[j]+off;
+        const c=a=>a&&opt.copy?a.slice():a;
+        tracks.push({id:p.date+' #'+tr.id, cls:tr.cls, score:tr.score, n:tr.n, t, x:c(tr.x), y:c(tr.y), v:c(tr.v), acc:c(tr.acc)||null, wx:null, wy:null, reg:null, meta:tr.meta||{}});
+      }
+    }
+    if (!tracks.length) throw new Error('No tracks left after merging the survey days.');
+    const f=ps[0].S;
+    const S=finalise({fileName:`${ps[0].date}_to_${ps[ps.length-1].date}_${ps.length}_days`, speedUnit:f.speedUnit, posUnit:f.posUnit, accUnit:f.accUnit, world:false, regionNames:[], tracks, dt:f.dt, width, height});
+    S.dayParts=ps.map(p=>({date:p.date, name:p.name||''})); S.baseDate=ps[0].date;
+    return S;
   }
 
   /* Parse a DataFromSky "Export trajectories to CSV" file. Mirrors trackbench-core::parse_dfs;
@@ -69,7 +99,11 @@ const TB = (() => {
       if (f.length <= fixed) continue;
       if (!k){
         for (let i=fixed;i<f.length;i++){ if (f[i].startsWith('"')){ k=i-fixed+1; break; } }
-        if (!k || (f.length-fixed)%k) k = ((f.length-fixed)%8===0)?8:6;
+        if (!k || (f.length-fixed)%k){
+          // No quoted regions field: an export without traffic regions has five per-frame fields.
+          const headFields = hTok.slice(fixed).filter(t=>t && t!==')').length;
+          k = (headFields===5 && (f.length-fixed)%5===0) ? 5 : ((f.length-fixed)%8===0)?8:6;
+        }
       }
       const n = Math.floor((f.length-fixed)/k);
       if (n < 2) continue;
@@ -82,7 +116,7 @@ const TB = (() => {
         v[i] = num(f[b+2]); acc[i] = num(f[b+3]); t[i] = num(f[b+4]);
         if (x[i]>maxX) maxX=x[i]; if (y[i]>maxY) maxY=y[i];
         if (keepWorld){ wx[i]=num(f[b]); wy[i]=num(f[b+1]); }
-        const r=f[b+k-1].replace(/^"+|"+$/g,'').trim();
+        const r=k===5?'':f[b+k-1].replace(/^"+|"+$/g,'').trim();
         if (r && r!=='-'){ let ri=regionNames.indexOf(r); if (ri<0){ regionNames.push(r); ri=regionNames.length-1; } reg[i]=ri+1; }
       }
       if (dts.length<400) dts.push(t[1]-t[0]);
@@ -205,7 +239,9 @@ const TB = (() => {
   // Plain data, so it can cross to the worker. `only` holds the active saved selection.
   function makeTrackFilter(spec={}){
     const hidden=new Set(spec.hidden||[]), excluded=new Set(spec.excluded||[]), minScore=spec.minScore||0, w=spec.win, only=spec.only?new Set(spec.only):null;
-    return tr => !hidden.has(tr.cls) && !excluded.has(tr.id) && tr.score>=minScore && (!w || (tr.t1>=w[0] && tr.t0<=w[1])) && (!only || only.has(tr.i));
+    // daysOff: day numbers (whole days of start clock + t0) switched off in a multi-day survey
+    const off=spec.daysOff&&spec.daysOff.length?new Set(spec.daysOff):null, sc=spec.sc||0;
+    return tr => (!off || !off.has(Math.floor((sc+tr.t0)/86400))) && !hidden.has(tr.cls) && !excluded.has(tr.id) && tr.score>=minScore && (!w || (tr.t1>=w[0] && tr.t0<=w[1])) && (!only || only.has(tr.i));
   }
 
   /* ---------- gates ---------- */
@@ -677,7 +713,7 @@ const TB = (() => {
     };
   }
 
-  return {CLASS_ORDER, CLASS_LABEL, CLASS_COLOUR, normClass, classLabel, parseDFS, finalise, parseStartFromName, applyCalibration, makeScale,
+  return {CLASS_ORDER, CLASS_LABEL, CLASS_COLOUR, normClass, classLabel, parseDFS, finalise, parseStartFromName, dayNumber, dayIso, mergeDays, applyCalibration, makeScale,
     indexAtOrAfter, indexAtOrBefore, positionAt, makeTrackFilter, decodeTracks, packSurvey, unpackSurvey, createOps, applyEdits, evalSelection, geo:G,
     crossTrack, computeCrossings, uniqueFirst, gateRobustness, clockSec, fmtClock, binEvents, peakHour, routes, qualityAnalysis, fragmentCandidates, pip, regionStats, interactions, grids, quantile, mean};
 })();

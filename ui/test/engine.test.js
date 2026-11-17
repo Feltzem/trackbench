@@ -396,3 +396,23 @@ test('ground grids cover where tracks go, with cells in metres',()=>{
   assert.ok(g.ground && g.cell===1 && g.gw>=30 && g.gw<40);
   assert.equal(g.vol.reduce((a,v)=>a+v,0)>=30,true);
 });
+
+test('date-only file names give a date and no time', () => {
+  assert.deepEqual(TB.parseStartFromName('20261029.csv'), {date:'2026-10-29', time:null});
+  assert.deepEqual(TB.parseStartFromName('20260611_070000_B094_ffmpeg_mp4.csv'), {date:'2026-06-11', time:'07:00:00'});
+  assert.equal(TB.parseStartFromName('survey.csv'), null);
+});
+
+test('mergeDays offsets each day by its calendar distance and keeps ids unique', () => {
+  const mk = (t0) => TB.finalise({fileName:'a.csv', speedUnit:'kpx/h', posUnit:'px', tracks:[
+    {id:'1', cls:'pedestrian', score:100, n:2, t:new Float64Array([t0, t0+1]), x:new Float32Array([0,10]), y:new Float32Array([0,0]), v:new Float32Array([1,1])},
+    {id:'2', cls:'car', score:100, n:2, t:new Float64Array([t0+5, t0+6]), x:new Float32Array([0,10]), y:new Float32Array([5,5]), v:new Float32Array([1,1])}], dt:0.04, width:1920, height:1080});
+  const M = TB.mergeDays([{S:mk(100), date:'2026-11-09', name:'b'}, {S:mk(50), date:'2026-10-30', name:'a'}]);
+  assert.equal(M.tracks.length, 4);
+  assert.equal(M.baseDate, '2026-10-30');
+  assert.equal(new Set(M.tracks.map(t=>t.id)).size, 4);
+  assert.equal(M.tmin, 50);
+  assert.equal(M.tracks.find(t=>t.id==='2026-11-09 #1').t[0], 10*86400+100);
+  const slim = TB.mergeDays([{S:mk(0), date:'2026-10-30'}], {keep:c=>c==='pedestrian', copy:true});
+  assert.deepEqual(slim.tracks.map(t=>t.cls), ['pedestrian']);
+});

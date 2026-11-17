@@ -5,18 +5,39 @@
 /* ---------- chrome: tabs, layer & mode toggles, header ---------- */
 function buildChrome(){
   const S=st.S;
-  $('#surveyHead').innerHTML = `<b title="${esc(st.survey.name)}">${esc(st.survey.name||S.fileName)}</b><span>${esc(fmtDate(st.survey.date))} · ${TB.fmtClock(TB.clockSec(st.survey.start)+S.tmin)}–${TB.fmtClock(TB.clockSec(st.survey.start)+S.tmax)} · ${fmt(S.tracks.length)} objects</span>`;
+  const sc0=TB.clockSec(st.survey.start), sdays=surveyDays();
+  const when = sdays.length>1
+    ? `${sdays.length} days · ${esc(sdays[0].label)} – ${esc(sdays[sdays.length-1].label)}${st.survey.date?' '+st.survey.date.slice(0,4):''}`
+    : `${esc(fmtDate(st.survey.date))} · ${TB.fmtClock(sc0+S.tmin)}–${TB.fmtClock(sc0+S.tmax)}`;
+  $('#surveyHead').innerHTML = `<b title="${esc(st.survey.name)}">${esc(st.survey.name||S.fileName)}</b><span>${when} · ${fmt(S.tracks.length)} objects</span>`;
   const lg=$('#layerGrp'); lg.querySelectorAll('.tog').forEach(e=>e.remove());
   for (const L of LAYERS){ const b=document.createElement('button'); b.className='tog'; b.dataset.layer=L.k; b.setAttribute('aria-pressed', st.layers[L.k]); b.textContent=L.label; lg.appendChild(b); }
-  renderModeChips();
+  renderModeChips(); renderDayChips();
   document.querySelectorAll('#viewGrp .tog').forEach(b=>b.setAttribute('aria-pressed', b.dataset.view===st.viewMode));
   const tabs=$('#tabs'); tabs.innerHTML = TABS.map(([k,l])=>`<button class="tab" role="tab" data-tab="${k}" aria-selected="${st.tab===k}">${l}</button>`).join('');
 }
 function renderModeChips(){
   const S=st.S, mg=$('#modeGrp'); mg.querySelectorAll('.tog').forEach(e=>e.remove());
-  const cnt={}; for (const t of S.tracks){ if (t.t1>=st.win[0]&&t.t0<=st.win[1]&&!excludedSet.has(t.id)) cnt[t.cls]=(cnt[t.cls]||0)+1; }
+  const cnt={}; for (const t of S.tracks){ if (t.t1>=st.win[0]&&t.t0<=st.win[1]&&!excludedSet.has(t.id)&&dayOn(t)) cnt[t.cls]=(cnt[t.cls]||0)+1; }
   for (const c of S.classes){ const cs=st.style.cls[c]; const b=document.createElement('button'); b.className='tog'; b.dataset.cls=c; b.setAttribute('aria-pressed', cs.show); b.innerHTML=`<i style="background:${cs.colour}"></i>${esc(cs.label)} <span class="n">${fmt(cnt[c]||0)}</span>`; mg.appendChild(b); }
+  // one button to switch every mode on or off
+  if (S.classes.length>1){ const allOn=S.classes.every(c=>st.style.cls[c].show); const b=document.createElement('button'); b.className='tog'; b.dataset.allmodes=allOn?'off':'on'; b.setAttribute('aria-pressed','false'); b.title=allOn?'Hide every mode':'Show every mode'; b.textContent=allOn?'None':'All'; mg.appendChild(b); }
 }
+// One chip per loaded day. Click switches a day on or off; double-click shows that day alone.
+function renderDayChips(){
+  const dg=$('#dayGrp'), days=surveyDays(); dg.querySelectorAll('.tog').forEach(e=>e.remove());
+  dg.hidden = days.length<2; if (dg.hidden) return;
+  const mk=(day,label,pressed,title)=>{ const b=document.createElement('button'); b.className='tog'; b.dataset.day=day; b.setAttribute('aria-pressed', pressed); b.title=title; b.innerHTML=label; dg.appendChild(b); };
+  mk('all','All', !st.daysOff.size, 'Show every loaded day');
+  for (const d of days) mk(d.d, `${esc(d.label)} <span class="n">${fmt(d.n)}</span>`, !st.daysOff.has(d.d), `${d.label}: ${fmt(d.n)} tracks. Click to switch on or off. Double-click to show this day alone.`);
+}
+// Timeline and window follow the days that are switched on.
+function tlRange(){
+  const S=st.S, days=surveyDays();
+  if (days.length>1){ const on=days.filter(d=>!st.daysOff.has(d.d)); if (on.length && on.length<days.length) return [on[0].t0, on[on.length-1].t1]; }
+  return [S.tmin, S.tmax];
+}
+function applyDays(){ const r=tlRange(); st.win=[r[0],r[1]]; st.play.t=r[0]; renderDayChips(); renderModeChips(); drawTimeline(); scheduleAnalyse(); }
 function fmtDate(d){ if (!d) return 'Date not set'; const x=new Date(d+'T12:00:00'); return isNaN(x)? d : x.toLocaleDateString('en-NZ',{weekday:'short', day:'numeric', month:'short', year:'numeric'}); }
 
 /* ---------- theme ---------- */
@@ -30,7 +51,8 @@ $('#openMenu').addEventListener('click', e=>{ const b=e.target.closest('[data-op
 $('#exportMenu').addEventListener('click', e=>{ const b=e.target.closest('[data-export]'); if (b) doExport(b.dataset.export); });
 async function openWhat(w){
   try{
-    if (w==='csv'){ const r=await TBBridge.openCsv(); if (r) openSurvey(r); }
+    if (w==='csv'){ const list=await TBBridge.pickCsvs(); if (list.length) await loadSurveyFiles(list, false); }
+    else if (w==='day'){ if (!st.S) throw new Error('Open the first day\'s trajectory CSV, then add more days.'); const list=await TBBridge.pickCsvs(); if (list.length) await loadSurveyFiles(list, true); }
     else if (w==='img'){ const blob=await TBBridge.openImage(); if (blob) readImg(blob); }
     else if (w==='proj'){ const text=await TBBridge.openProject(); if (text!=null) readProjText(text); }
     else if (w==='ortho'){ if (!st.S) throw new Error('Open a trajectory CSV first.'); const r=await TBBridge.openOrtho(); if (r) loadOrtho(r); }
@@ -53,8 +75,58 @@ function loadOrtho({name, blob, world}){
   img.onerror=()=>toast('That image could not be read. Use JPEG or PNG (TIFF works only on macOS).', 6000);
   img.src=url;
 }
+// Above this many points, a multi-day survey keeps people-powered modes only.
+const MULTI_DAY_MAX_POINTS = 6e6;
+const ACTIVE_MODES = new Set(['pedestrian','bicycle','e_scooter']);
+// Take one loaded day into st.parts. Resolves false (with a toast) when it cannot be used.
+function pushPart({survey:S, path, name}){
+  const ps=TB.parseStartFromName(name)||{};
+  if (st.parts.length && !st.parts[0].date) st.parts[0].date=st.survey.date||'';
+  if (!ps.date || (st.parts.length && !st.parts[0].date)){ toast(`${name}: each day needs a date. Put YYYYMMDD in the file name.`, 8000); return false; }
+  if (st.parts.some(p=>p.date===ps.date)){ toast(`${ps.date} is already loaded`, 5000); return false; }
+  st.parts.push({S, date:ps.date, time:ps.time||null, name, path});
+  const np=st.parts.reduce((n,p)=>n+p.S.np,0);
+  if (st.partsSlim || np>MULTI_DAY_MAX_POINTS){
+    // Detach the kept tracks from the loaded buffers so the motor vehicle points can be freed.
+    st.parts=st.parts.map(p=>p.slim?p:Object.assign({}, p, {slim:true, S:(()=>{ const one=TB.mergeDays([{S:p.S, date:p.date, name:p.name}], {keep:c=>ACTIVE_MODES.has(c), copy:true}); one.tracks.forEach(t=>{ t.id=t.id.replace(/^\S+ #/,''); }); return one; })()}));
+    st.partsSlim=true;
+  }
+  return true;
+}
+// Merge st.parts into one survey and show it. fresh: the days replace the open survey.
+function finishParts(fresh){
+  if (st.parts.length===1){ const p=st.parts[0]; openSurvey({survey:p.S, path:p.path, name:p.name}); return; }
+  let M; try{ M=TB.mergeDays(st.parts); }catch(err){ toast(String(err&&err.message||err), 7000); return; }
+  const had=!!st.S, pc=st.proj||{};
+  const carry={gates:JSON.parse(JSON.stringify(pc.gates||[])), regions:JSON.parse(JSON.stringify(pc.regions||[])), refs:JSON.parse(JSON.stringify(pc.refs||[])), excluded:[]};
+  if (pc.camera) carry.camera=JSON.parse(JSON.stringify(pc.camera));
+  const first=st.parts.slice().sort((a,b)=>a.date<b.date?-1:1)[0], autoName=n=>!n || /^\d{8}/.test(n) || /survey days$/.test(n);
+  const name = had && !autoName(st.survey.name) ? st.survey.name : `${st.parts.length} survey days`;
+  const start = had && !fresh ? st.survey.start : (first.time || (had && st.survey.start!=='00:00:00' ? st.survey.start : '00:00:00'));
+  const bg=st.bg;
+  setData(M, {name, location:had?st.survey.location:'', date:M.baseDate, start, fileName:M.fileName}, carry, null);
+  if (bg){ st.bg=bg; requestRender(true); }
+  toast(`${st.parts.length} survey days loaded, ${fmt(M.tracks.length)} tracks.${st.partsSlim?' Motor vehicles were left out to keep the survey responsive.':''}${start==='00:00:00'?' Set the video start time in Setup, or open the project file.':''}`, 9000);
+}
+// Open one or several trajectory CSVs. list: [{name, load()}]. add: keep the days already loaded.
+async function loadSurveyFiles(list, add){
+  list=list.slice().sort((a,b)=>a.name.localeCompare(b.name));
+  if (!add && list.length===1){ toast('Reading '+list[0].name+'…'); openSurvey(await list[0].load()); return; }
+  const keepParts=st.parts, keepSlim=st.partsSlim;
+  if (!add || !st.parts){ st.parts=[]; st.partsSlim=false; }
+  let added=0;
+  for (let i=0;i<list.length;i++){
+    toast(`Reading ${list[i].name} (${i+1} of ${list.length})…`, 120000);
+    try{ if (pushPart(await list[i].load())) added++; }catch(err){ toast(String(err&&err.message||err), 7000); }
+    await new Promise(r=>setTimeout(r,30));
+  }
+  if (!added){ st.parts=keepParts; st.partsSlim=keepSlim; return; }
+  finishParts(!add);
+}
+function addSurveyDay(r){ if (!st.parts || !st.parts.length){ openSurvey(r); return; } if (pushPart(r)) finishParts(false); }
 function openSurvey({survey:S, path, name}){
   const ps=TB.parseStartFromName(name)||{};
+  st.parts=[{S, date:ps.date||'', name, path}]; st.partsSlim=false;
   st.bg=null;
   // gates, regions and the camera calibration carry over to another day from the same camera
   const carry = st.proj.gates.length||st.proj.camera&&st.proj.camera.cps.length ? {gates:JSON.parse(JSON.stringify(st.proj.gates)), regions:JSON.parse(JSON.stringify(st.proj.regions)), refs:JSON.parse(JSON.stringify(st.proj.refs)), excluded:[], camera:JSON.parse(JSON.stringify(st.proj.camera))} : {gates:[],regions:[],refs:[],excluded:[]};
@@ -79,6 +151,7 @@ function readProjText(t){
     if (p.style) st.style=Object.assign(DEFAULT_STYLE(), p.style, {cls:Object.assign({}, st.style.cls, p.style.cls||{})});
     if (p.analysis) st.an=Object.assign(DEFAULT_ANALYSIS(), p.analysis);
     if (p.survey && p.survey.fileName===st.S.fileName) st.survey=Object.assign(st.survey,p.survey);
+    else if (p.survey && p.survey.start && st.survey.start==='00:00:00'){ st.survey.start=p.survey.start; if (!st.survey.location && p.survey.location) st.survey.location=p.survey.location; }
     for (const c of st.S.classes) if (!st.style.cls[c]) st.style.cls[c]={colour:TB.CLASS_COLOUR[c]||'#a3aaa7',show:true,label:TB.classLabel(c)};
     applyTheme(); buildChrome(); projChanged(true); drawTimeline(); toast('Project loaded');
   }catch(err){ toast(err.message, 6000); }
@@ -133,7 +206,7 @@ if (TBBridge.native){
   TBBridge.onDragDrop(p=>{
     if (p.type==='enter'||p.type==='over'||p.type==='dragged') $('#drop').hidden=false;
     else if (p.type==='leave'||p.type==='cancelled') $('#drop').hidden=true;
-    else if (p.type==='drop'){ $('#drop').hidden=true; const paths=(p.paths||[]).slice().sort((a,b)=>(/\.csv$|\.txt$/i.test(b)?1:0)-(/\.csv$|\.txt$/i.test(a)?1:0)); (async()=>{ for (const path of paths) await openPathAny(path); })(); }
+    else if (p.type==='drop'){ $('#drop').hidden=true; const paths=(p.paths||[]).slice().sort((a,b)=>(/\.csv$|\.txt$/i.test(b)?1:0)-(/\.csv$|\.txt$/i.test(a)?1:0)); (async()=>{ const csvs=paths.filter(q=>/\.(csv|txt)$/i.test(q)); if (csvs.length>1){ await loadSurveyFiles(csvs.map(q=>({name:TBBridge.basename(q), load:()=>TBBridge.openPath(q)})), false); for (const path of paths) if (!csvs.includes(path)) await openPathAny(path); } else for (const path of paths) await openPathAny(path); })(); }
   });
 } else {
   cwrap.addEventListener('dragenter', e=>{ e.preventDefault(); dragDepth++; $('#drop').hidden=false; });
@@ -145,15 +218,17 @@ if (TBBridge.native){
 let lastOpen={p:'',t:0};
 TBBridge.on('open-file', path=>{ if (path===lastOpen.p && Date.now()-lastOpen.t<3000) return; lastOpen={p:path,t:Date.now()}; openPathAny(path); });
 TBBridge.on('menu', id=>{
-  const need = ['save_proj','export_xlsx','export_csv','export_png','export_gpkg','export_geojson','open_img','open_proj','open_ortho','fit','play','delete','view_toggle'].includes(id);
+  const need = ['save_proj','export_xlsx','export_csv','export_pbi','add_day','export_png','export_gpkg','export_geojson','open_img','open_proj','open_ortho','fit','play','delete','view_toggle'].includes(id);
   if (need && !st.S){ toast('Open a trajectory CSV first'); return; }
   switch(id){
     case 'open_csv': return openWhat('csv');
+    case 'add_day': return openWhat('day');
     case 'open_img': return openWhat('img');
     case 'open_proj': return openWhat('proj');
     case 'save_proj': return doExport('json');
     case 'export_xlsx': return doExport('xlsx');
     case 'export_csv': return doExport('csv');
+    case 'export_pbi': return doExport('pbi');
     case 'export_png': return doExport('png');
     case 'export_gpkg': return doExport('gpkg');
     case 'export_geojson': return doExport('geojson');

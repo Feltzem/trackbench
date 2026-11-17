@@ -12,6 +12,7 @@ async function doExport(kind){
   if (!st.S) return;
   if (kind==='json'){ return saveFile(baseName()+'.trackbench.json', JSON.stringify({app:'TrackBench', version:1, survey:st.survey, proj:st.proj, style:st.style, analysis:st.an}, null, 1)); }
   if (kind==='csv'){ return saveFile(baseName()+'_gate_crossings.csv', crossingsCsv()); }
+  if (kind==='pbi'){ return saveFile(baseName()+'_track_points.csv', pbiPointsCsv()); }
   if (kind==='png'){ return snapshotPng(); }
   if (kind==='xlsx'){ try{ const out=XLSXW.write(buildWorkbook()); await saveFile(baseName()+'_survey.xlsx', new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); } catch(e){ toast(e.message||String(e), 6000); } }
   if (kind==='gpkg'||kind==='geojson'){
@@ -33,12 +34,33 @@ function worldOf(x,y){ const C=st.S.camera, g=C&&C.toGround(x,y), o=st.proj.came
 function lonLatOf(E,N){ const crs=TB.geo.CRS[st.proj.camera.crs]; return crs&&crs.toLonLat ? crs.toLonLat(E,N) : null; }
 const r3=v=>Number.isFinite(v)?+v.toFixed(3):null, r7=v=>Number.isFinite(v)?+v.toFixed(7):null;
 function crossingsCsv(){ return crossingRows().map(r=>r.map(v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v).join(',')).join('\n'); }
+// One row per point for the Power BI visual: shown tracks in the time window, thinned to `step` seconds.
+// Bind TrackID, Mode, Timestamp (as Time), X, Y, Speed and Score. SurveyDate and ClockSec are for slicers.
+function pbiPointsCsv(step=0.2){
+  const S=st.S, sc=TB.clockSec(st.survey.start), base=TB.dayNumber(st.survey.date), p2=n=>String(n).padStart(2,'0');
+  const out=['TrackID,Mode,Score,PointIndex,Timestamp,SurveyDate,ClockSec,X,Y,Speed\n']; let buf=[];
+  for (const tr of A.visible){
+    const id='"'+String(tr.id).replace(/"/g,'""')+'"', mode=st.style.cls[tr.cls].label; let last=-Infinity, k=0;
+    for (let j=0;j<tr.n;j++){
+      const t=tr.t[j]; if (t<st.win[0]||t>st.win[1]) continue;
+      if (t-last<step-1e-6 && j!==tr.n-1) continue; last=t;
+      const c=sc+t, d=Math.floor(c/86400), cs=c-d*86400, date=base!=null?TB.dayIso(base+d):'';
+      const hh=Math.floor(cs/3600), mm=Math.floor(cs%3600/60), ss=(cs%60).toFixed(2).padStart(5,'0');
+      buf.push(`${id},${mode},${tr.score},${k++},${date?`${date} ${p2(hh)}:${p2(mm)}:${ss}`:''},${date},${cs.toFixed(2)},${tr.x[j].toFixed(1)},${tr.y[j].toFixed(1)},${Number.isFinite(tr.v[j])?tr.v[j].toFixed(1):''}\n`);
+      if (buf.length>=20000){ out.push(buf.join('')); buf=[]; }
+    }
+  }
+  out.push(buf.join(''));
+  if (base==null) toast('Set the survey date in Setup so the export carries dates and timestamps.', 7000);
+  return new Blob(out, {type:'text/csv'});
+}
 function crossingRows(){
   const S=st.S, sc=TB.clockSec(st.survey.start), geo=!!S.camera, ll=geo&&!!lonLatOf(0,0);
-  const rows=[['track_id','mode','gate','direction','clock_time','video_time_s','speed_'+S.speedLabel.replace('/','_per_'),'x_px','y_px',...(geo?['easting','northing']:[]),...(ll?['longitude','latitude']:[])]];
+  const multi=surveyDays().length>1, base=TB.dayNumber(st.survey.date);
+  const rows=[['track_id','mode','gate','direction',...(multi?['date']:[]),'clock_time','video_time_s','speed_'+S.speedLabel.replace('/','_per_'),'x_px','y_px',...(geo?['easting','northing']:[]),...(ll?['longitude','latitude']:[])]];
   for (const e of A.eventsAll){ const g=st.proj.gates.find(x=>x.id===e.g); const t=S.tracks[e.tr];
     const w=geo?worldOf(e.x,e.y):null, l=w&&ll?lonLatOf(w[0],w[1]):null;
-    rows.push([t.id, st.style.cls[t.cls].label, g.name, dirName(g,e.dir), TB.fmtClock(sc+e.t,true), e.t.toFixed(3), Number.isFinite(e.s)?e.s.toFixed(2):'', e.x.toFixed(1), e.y.toFixed(1), ...(geo?[w?w[0].toFixed(3):'', w?w[1].toFixed(3):'']:[]), ...(ll?[l?l[0].toFixed(7):'', l?l[1].toFixed(7):'']:[])]); }
+    rows.push([t.id, st.style.cls[t.cls].label, g.name, dirName(g,e.dir), ...(multi?[base!=null?TB.dayIso(base+dayOfT(e.t)):'Day '+(dayOfT(e.t)+1)]:[]), TB.fmtClock(sc+e.t,true), e.t.toFixed(3), Number.isFinite(e.s)?e.s.toFixed(2):'', e.x.toFixed(1), e.y.toFixed(1), ...(geo?[w?w[0].toFixed(3):'', w?w[1].toFixed(3):'']:[]), ...(ll?[l?l[0].toFixed(7):'', l?l[1].toFixed(7):'']:[])]); }
   return rows;
 }
 function buildWorkbook(){
@@ -57,6 +79,16 @@ function buildWorkbook(){
   const grid={}; for (const e of A.events){ const b=Math.floor((sc+e.t)/I); const c=S.tracks[e.tr].cls; const k1=`${b}|${e.g}|${e.dir}|${c}`, k2=`${b}|${e.g}|0|`; grid[k1]=(grid[k1]||0)+1; grid[k2]=(grid[k2]||0)+1; }
   const rows=[head1]; for (let b=b0;b<=b1;b++) rows.push([TB.fmtClock(b*I), TB.fmtClock((b+1)*I), ...cols.map(([g,dir,c])=>grid[`${b}|${g}|${dir}|${c||''}`]||0)]);
   add(`Counts ${I/60} min`, rows, [12,12,...cols.map(()=>14)]);
+  // counts by day and hour, long format, when the survey covers several days
+  const sdays=surveyDays();
+  if (sdays.length>1){
+    const dh=new Map();
+    for (const e of A.events){ const c=sc+e.t, d=Math.floor(c/86400), hr=Math.floor((c-d*86400)/3600); const k=[d,hr,e.g,e.dir,S.tracks[e.tr].cls].join('|'); dh.set(k,(dh.get(k)||0)+1); }
+    const lab=new Map(sdays.map(d=>[d.d,d])), out=[['Date','Day','Hour','Gate','Direction','Mode','Count']];
+    [...dh.entries()].map(([k,n])=>{ const [d,hr,g,dir,c]=k.split('|'); return {d:+d,hr:+hr,g,dir:+dir,c,n}; }).sort((a,b)=>a.d-b.d||a.hr-b.hr||a.g.localeCompare(b.g)||a.dir-b.dir||a.c.localeCompare(b.c))
+      .forEach(r=>{ const gate=st.proj.gates.find(x=>x.id===r.g), dd=lab.get(r.d)||{}; out.push([dd.date||'', dd.label||'', TB.fmtClock(r.hr*3600), gate?gate.name:r.g, gate?dirName(gate,r.dir):r.dir, st.style.cls[r.c].label, r.n]); });
+    add('Counts by day and hour', out, [12,14,8,32,16,14,8]);
+  }
   // gate stats
   const gs=[['Gate','Direction 1','Direction 2','Dir 1 count','Dir 2 count','Total',...cls.map(c=>st.style.cls[c].label),'Peak hour start','Peak hour volume','PHF',`Min speed [${u}]`,`Mean speed [${u}]`,`85th speed [${u}]`,`Max speed [${u}]`,'Placement range (±8 px)']];
   for (const g of st.proj.gates){ const q=A.gate[g.id]; const rb=st.robust[g.id]||TB.gateRobustness(S,g,okTrackWin); gs.push([g.name, dirName(g,1), dirName(g,2), q.a, q.b, q.n, ...cls.map(c=>q.byCls[c]?q.byCls[c].a+q.byCls[c].b:0), q.ph?TB.fmtClock(q.ph.start):'', q.ph?q.ph.vol:'', q.ph&&isFinite(q.ph.phf)?+q.ph.phf.toFixed(3):'', q.sp.length?+q.sp[0].toFixed(d+1):'', q.sp.length?+TB.mean(q.sp).toFixed(d+1):'', q.sp.length?+TB.quantile(q.sp,.85).toFixed(d+1):'', q.sp.length?+q.sp[q.sp.length-1].toFixed(d+1):'', `${rb.lo}–${rb.hi}`]); }
@@ -114,7 +146,8 @@ function snapshotPng(){
   g.fillStyle='#ffffff'; g.textAlign='left'; g.textBaseline='alphabetic'; g.fillText(title,44,64); g.font='500 20px "Barlow", sans-serif'; g.fillStyle='#c8d4cf'; g.fillText(sub,44,96);
   // legend
   const items=S.classes.filter(k=>st.style.cls[k].show).map(k=>{ const n=A.visible.filter(t=>t.cls===k).length; return [st.style.cls[k].label+'  '+fmt(n), st.style.cls[k].colour]; });
-  const lh=34, lw=300, lx=24, ly=H-24-items.length*lh-24; g.fillStyle='rgba(8,12,10,.8)'; g.fillRect(lx,ly,lw,items.length*lh+24);
+  if ((st.style.gateLabels||'name')==='number') st.proj.gates.forEach((gt,i)=>items.push([`${i+1}  ${gt.name}${A.gate[gt.id]?'  '+fmt(A.gate[gt.id].n):''}`, st.style.gateColour]));
+  g.font='600 21px "Barlow", sans-serif'; const lh=34, lw=Math.max(300, ...items.map(([t])=>g.measureText(t).width+90)), lx=24, ly=H-24-items.length*lh-24; g.fillStyle='rgba(8,12,10,.8)'; g.fillRect(lx,ly,lw,items.length*lh+24);
   items.forEach(([t,col],i)=>{ g.fillStyle=col; g.fillRect(lx+20,ly+24+i*lh-6,26,6); g.fillStyle='#fff'; g.font='600 21px "Barlow", sans-serif'; g.fillText(t,lx+58,ly+24+i*lh+2); });
   g.font='500 16px "Barlow", sans-serif'; g.fillStyle='rgba(255,255,255,.6)'; g.textAlign='right'; g.fillText('TrackBench · from DataFromSky trajectory export', W-24, H-20);
   c.toBlob(b=>saveFile(baseName()+'_snapshot.png', b), 'image/png');

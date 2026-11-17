@@ -35,6 +35,7 @@
         <div class="menu-pop" id="exportMenu" hidden>
           <button data-export="xlsx"><span>Survey workbook (.xlsx)</span><small>Counts by interval, gate stats, peak hours, OD, regions, interactions, tracks</small></button>
           <button data-export="csv"><span>Gate crossing events (.csv)</span><small>One row per crossing with time, direction and speed</small></button>
+          <button data-export="pbi"><span>Track points for Power BI (.csv)</span><small>Shown tracks thinned to 5 points a second, with date and clock time, for the TrackBench visual</small></button>
           <button data-export="png"><span>Snapshot (.png)</span><small>Full-frame view with gates, legend and survey details</small></button>
           <button data-export="json"><span>Project file (.json)</span><small>Reuse these gates and settings on another survey day</small></button>
           <button data-export="gpkg"><span>GIS: GeoPackage (.gpkg)</span><small>Tracks, crossings, interactions, gates, regions and control points in the project CRS</small></button>
@@ -63,6 +64,7 @@
         <div class="grp" id="viewGrp"><span class="grp-label">View</span><button class="tog" data-view="camera" aria-pressed="true" title="Camera image (T toggles)">Camera</button><button class="tog" data-view="map" aria-pressed="false" title="Top-down map in metres, north up (T toggles)">Map</button></div>
         <div class="grp" id="layerGrp"><span class="grp-label">Show</span></div>
         <div class="grp" id="modeGrp"><span class="grp-label">Modes</span></div>
+        <div class="grp" id="dayGrp" hidden><span class="grp-label">Days</span></div>
       </div>
       <div class="canvas-wrap" id="cwrap">
         <canvas id="cv"></canvas>

@@ -13,13 +13,13 @@ const uid = p => p+Math.random().toString(36).slice(2,8);
 const DEFAULT_STYLE = () => ({
   theme:'system', cls:{}, lineW:1.2, alpha:0.5, colourBy:'mode',
   bgShow:true, bgBright:0.62, heatColour:'#ffb347', heatRadius:2, heatGain:1.0,
-  gateColour:'#ffd23f', regionColour:'#7fd3ff', labelSize:13, badges:true
+  gateColour:'#ffd23f', regionColour:'#7fd3ff', labelSize:13, badges:true, gateLabels:'name', autoAlpha:true
 });
 const DEFAULT_ANALYSIS = () => ({ interval:900, countMode:'unique', still:null, pet:2, petAngle:30, pairs:'mixed', minScore:0, shortDuration:1.5, shortDistance:30,
   shortDistanceM:1.5, smoothWindow:0.8, petCellM:1, fragmentDistM:2, gisPoints:false });
 const LAYERS = [
-  {k:'tracks', label:'Tracks'}, {k:'heat', label:'Volume heat'}, {k:'dwell', label:'Dwell heat'},
-  {k:'speed', label:'Speed map'}, {k:'ends', label:'Track ends'}, {k:'conflicts', label:'Interactions'}, {k:'grid', label:'Ground grid'}
+  {k:'tracks', label:'Tracks'}, {k:'gates', label:'Gates'}, {k:'heat', label:'Volume heat'}, {k:'dwell', label:'Dwell heat'},
+  {k:'speed', label:'Speed map'}, {k:'ends', label:'Track ends'}, {k:'conflicts', label:'Interactions'}, {k:'grid', label:'Ground grid'}, {k:'legend', label:'Legend'}
 ];
 const TABS = [['insights','Insights'],['counts','Counts'],['movements','Movements'],['speeds','Speeds'],['regions','Regions'],['safety','Safety'],['tracks','Tracks'],['calibrate','Calibrate'],['setup','Setup'],['style','Style']];
 const SPEED_RAMP = ['#14427f','#1c5cab','#2a78d6','#3987e5','#5598e7','#86b6ef','#b7d3f6','#e6f0fd'];
@@ -32,12 +32,12 @@ const st = {
   proj:{gates:[], regions:[], refs:[], excluded:[]},
   style: Object.assign(DEFAULT_STYLE(), store.get('tb:style')||{}),
   an: Object.assign(DEFAULT_ANALYSIS(), store.get('tb:analysis')||{}),
-  layers:{tracks:true, heat:false, dwell:false, speed:false, ends:false, conflicts:true, grid:false},
+  layers:{tracks:true, gates:true, legend:false, heat:false, dwell:false, speed:false, ends:false, conflicts:true, grid:false},
   win:[0,1], play:{t:0, on:false, rate:60, last:0, scrub:false},
   tool:'select', sel:null, selTrack:null, hoverTrack:null, highlight:null, hlLabel:'',
   view:{s:1, ox:0, oy:0}, tab: store.get('tb:tab')||'insights',
   viewMode:'camera', mapView:{s:4, ox:0, oy:0, map:true}, // map: top-down, metres east/north of the camera origin
-  bg:null, ortho:null, draft:null, history:[], countGate:'all', speedGate:null, robust:{},
+  daysOff:new Set(), bg:null, ortho:null, draft:null, history:[], countGate:'all', speedGate:null, robust:{},
   selCp:null, tracksSort:{k:'t0', dir:1}, tracksQuery:'', tracksScroll:0,
   reviewer: store.get('tb:reviewer')||''
 };
@@ -52,6 +52,7 @@ function setData(S, survey, proj, path, opts={}){
   if (saved && saved.an) st.an = Object.assign(DEFAULT_ANALYSIS(), saved.an);
   st.survey = Object.assign({}, survey, saved&&saved.survey||{});
   st.proj = normaliseProj(saved&&saved.proj ? saved.proj : proj);
+  st.daysOff=new Set(); _daysCache=null;
   A=null; st.history=[]; st.sel=null; st.selTrack=null; st.highlight=null; st.selCp=null; resetRobust();
   st.editSig=null; syncCorrections(); S=st.S;
   if (st.viewMode==='map' && !mapAvailable()) st.viewMode='camera';
@@ -112,11 +113,16 @@ function projChanged(geom){
 
 /* ---------- derived analysis ---------- */
 function stillThreshold(){ const S=st.S; if (st.an.still!=null) return st.an.still; return S.calibrated ? 1.5 : 25; }
-function okTrack(tr){ const c=st.style.cls[tr.cls]; return (!c||c.show) && !excludedSet.has(tr.id) && tr.score>=st.an.minScore && (!selSet || selSet.has(tr.i)); }
+// Days switched off with the day chips. Day number = whole days of (video start clock + t0).
+let _scKey=null, _sc=0;
+function startSec(){ if (_scKey!==st.survey.start){ _scKey=st.survey.start; _sc=TB.clockSec(_scKey); } return _sc; }
+function dayOn(tr){ return !st.daysOff || !st.daysOff.size || !st.daysOff.has(Math.floor((startSec()+tr.t0)/86400)); }
+function okTrack(tr){ const c=st.style.cls[tr.cls]; return dayOn(tr) && (!c||c.show) && !excludedSet.has(tr.id) && tr.score>=st.an.minScore && (!selSet || selSet.has(tr.i)); }
 function okTrackWin(tr){ return okTrack(tr) && tr.t1>=st.win[0] && tr.t0<=st.win[1]; }
+let _daysCache=null;
 let excludedSet = new Set(), selSet = null; // selSet: track indexes in the active saved selection
 // Plain-data form of okTrack / okTrackWin for the analysis runner.
-function trackFilter(win){ return {hidden:st.S.classes.filter(c=>st.style.cls[c]&&!st.style.cls[c].show), excluded:st.proj.excluded, minScore:st.an.minScore, win:win||null, only:selSet?[...selSet]:null}; }
+function trackFilter(win){ return {hidden:st.S.classes.filter(c=>st.style.cls[c]&&!st.style.cls[c].show), excluded:st.proj.excluded, minScore:st.an.minScore, win:win||null, only:selSet?[...selSet]:null, daysOff:st.daysOff?[...st.daysOff]:[], sc:startSec()}; }
 function activeSelection(){ return (st.proj.selections||[]).find(x=>x.id===st.proj.activeSel)||null; }
 
 let runner=null, anaGen=0, anaVersion=0, anaT=0;

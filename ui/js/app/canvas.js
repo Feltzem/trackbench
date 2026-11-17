@@ -55,7 +55,7 @@ function frame(){ dirty=false; draw(); }
 function hexToRgb(h){ h=h.replace('#',''); if (h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16); return [n>>16&255, n>>8&255, n&255]; }
 function rgba(h,a){ const [r,g,b]=hexToRgb(h); return `rgba(${r},${g},${b},${a})`; }
 
-function layerKey(){ return [A&&A.v, st.viewMode, st.layers.tracks, st.layers.heat, st.layers.dwell, st.layers.speed, st.style.lineW, st.style.alpha, st.style.colourBy, st.style.heatColour, st.style.heatRadius, st.style.heatGain, st.highlight?st.highlight.size+st.hlLabel:'', JSON.stringify(st.style.cls), st.play.on].join('|'); }
+function layerKey(){ return [A&&A.v, st.viewMode, st.layers.tracks, st.layers.heat, st.layers.dwell, st.layers.speed, st.style.lineW, st.style.alpha, st.style.autoAlpha, st.style.colourBy, st.style.heatColour, st.style.heatRadius, st.style.heatGain, st.highlight?st.highlight.size+st.hlLabel:'', JSON.stringify(st.style.cls), st.play.on].join('|'); }
 
 function draw(){
   const W=cv.width, H=cv.height; ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,W,H);
@@ -150,27 +150,60 @@ function renderLayers(c, W, H, v, dpr, opts={}){
     const cf = trackColourFns(); A.colourFn = cf;
     g.lineJoin='round'; g.lineCap='round'; g.lineWidth=lw;
     const [w0,w1]=st.win;
-    // gaps between merged fragments and unmapped points start a new line
-    const pathFor=(p, t, j0, j1)=>{ const [X,Y]=trackXY(t,v), brk=t.brk?new Set(t.brk):null; let pen=false;
-      for (let j=j0;j<=j1;j++){ if (!(Number.isFinite(X[j])&&Number.isFinite(Y[j]))){ pen=false; continue; } if (pen) p.lineTo(X[j],Y[j]); else p.moveTo(X[j],Y[j]); pen=!(brk&&brk.has(j)); } };
+    // Points closer than about a pixel are skipped; gaps between merged fragments and unmapped points start a new line.
+    const minD=1.2/v.s;
+    const pathFor=(p, t, j0, j1)=>{ const [X,Y]=trackXY(t,v), brk=t.brk?new Set(t.brk):null; let pen=false, lx=0, ly=0;
+      for (let j=j0;j<=j1;j++){ const x=X[j], y=Y[j]; if (!(Number.isFinite(x)&&Number.isFinite(y))){ pen=false; continue; }
+        const cut=brk&&brk.has(j);
+        if (pen && !cut && j<j1 && Math.abs(x-lx)+Math.abs(y-ly)<minD) continue;
+        if (pen) p.lineTo(x,y); else p.moveTo(x,y); lx=x; ly=y; pen=!cut; } };
     const range=t=>[t.t0<w0 ? TB.indexAtOrAfter(t,w0) : 0, t.t1>w1 ? TB.indexAtOrBefore(t,w1) : t.n-1];
-    const groups = [];
-    if (hl) groups.push({tracks:A.visible.filter(t=>!hl.has(t.i)), alpha:st.style.alpha*0.18*dim}, {tracks:A.visible.filter(t=>hl.has(t.i)), alpha:Math.min(1,st.style.alpha*1.6)*dim, wide:true});
-    else groups.push({tracks:A.visible, alpha:st.style.alpha*dim});
-    for (const G of groups){
-      g.lineWidth = G.wide ? lw*1.6 : lw;
-      if (!cf){
-        for (const c of S.classes){
-          const cs=st.style.cls[c]; if (!cs.show) continue; g.strokeStyle=rgba(cs.colour, G.alpha); g.beginPath();
-          for (const t of G.tracks){ if (t.cls!==c) continue; const [j0,j1]=range(t); if (j1>j0) pathFor(g,t,j0,j1); }
-          g.stroke();
-        }
-      } else {
-        const paths = cf.ramp.map(()=>new Path2D());
-        for (const t of G.tracks){ const [X,Y]=trackXY(t,v), brk=t.brk?new Set(t.brk):null, [j0,j1]=range(t);
-          for (let j=j0;j<j1;j++){ if (brk&&brk.has(j)) continue; if (!(Number.isFinite(X[j])&&Number.isFinite(X[j+1]))) continue;
-            const k=Math.max(0,Math.min(7,Math.floor((cf.val(t,j)-cf.lo)/((cf.hi-cf.lo)||1)*8))); const p=paths[k]; p.moveTo(X[j],Y[j]); p.lineTo(X[j+1],Y[j+1]); } }
-        paths.forEach((p,k)=>{ g.strokeStyle=rgba(cf.ramp[k], G.alpha); g.stroke(p); });
+    // Colour by speed or time: runs of one colour become one polyline, stroked a batch of tracks at a time.
+    const strokeRamp=(ctx, tracks, alpha)=>{
+      let paths=cf.ramp.map(()=>new Path2D()), used=new Uint8Array(cf.ramp.length), n=0;
+      const flush=()=>{ paths.forEach((p,k)=>{ if (used[k]){ ctx.strokeStyle=rgba(cf.ramp[k], alpha); ctx.stroke(p); } }); paths=cf.ramp.map(()=>new Path2D()); used.fill(0); };
+      const span=(cf.hi-cf.lo)||1;
+      for (const t of tracks){ const [X,Y]=trackXY(t,v), brk=t.brk?new Set(t.brk):null, [j0,j1]=range(t); let cur=-1, lx=0, ly=0;
+        for (let j=j0;j<=j1;j++){ const x=X[j], y=Y[j]; if (!(Number.isFinite(x)&&Number.isFinite(y))){ cur=-1; continue; }
+          const cut=brk&&brk.has(j);
+          if (cur>=0 && !cut && j<j1 && Math.abs(x-lx)+Math.abs(y-ly)<minD) continue;
+          const k=Math.max(0,Math.min(7,Math.floor((cf.val(t,j)-cf.lo)/span*8)));
+          if (cur<0){ paths[k].moveTo(x,y); cur=k; }
+          else { paths[cur].lineTo(x,y); used[cur]=1; if (k!==cur){ paths[k].moveTo(x,y); cur=k; } }
+          lx=x; ly=y; if (cut) cur=-1; }
+        if (++n%60===0) flush(); }
+      flush();
+    };
+    const density = st.style.autoAlpha!==false && !hl && !st.play.on && A.visible.length>1;
+    if (density){
+      // Density shading: every track is stroked on its own at low opacity into a scratch layer, so
+      // paths used more often build up. A gamma curve keeps single tracks visible.
+      const off=document.createElement('canvas'); off.width=g.canvas.width; off.height=g.canvas.height;
+      const o=off.getContext('2d'); o.setTransform(g.getTransform()); o.lineJoin='round'; o.lineCap='round'; o.lineWidth=lw;
+      const a0=Math.max(0.03, Math.min(0.5, 60/A.visible.length));
+      if (cf) strokeRamp(o, A.visible, a0);
+      else for (const c of S.classes){ const cs=st.style.cls[c]; if (!cs.show) continue; o.strokeStyle=rgba(cs.colour, a0);
+        for (const t of A.visible){ if (t.cls!==c) continue; const [j0,j1]=range(t); if (j1<=j0) continue; o.beginPath(); pathFor(o,t,j0,j1); o.stroke(); } }
+      const img=o.getImageData(0,0,off.width,off.height), d=img.data, lut=new Uint8ClampedArray(256);
+      for (let i=0;i<256;i++) lut[i]=Math.round(255*Math.pow(i/255,0.45));
+      for (let i=3;i<d.length;i+=4) if (d[i]) d[i]=lut[d[i]];
+      o.putImageData(img,0,0);
+      g.save(); g.setTransform(1,0,0,1,0,0); g.globalAlpha=Math.min(1, st.style.alpha*2); g.drawImage(off,0,0); g.restore();
+    } else {
+      const groups = [];
+      if (hl) groups.push({tracks:A.visible.filter(t=>!hl.has(t.i)), alpha:st.style.alpha*0.18*dim}, {tracks:A.visible.filter(t=>hl.has(t.i)), alpha:Math.min(1,st.style.alpha*1.6)*dim, wide:true});
+      else groups.push({tracks:A.visible, alpha:st.style.alpha*dim});
+      for (const G of groups){
+        g.lineWidth = G.wide ? lw*1.6 : lw;
+        if (!cf){
+          for (const c of S.classes){
+            const cs=st.style.cls[c]; if (!cs.show) continue; g.strokeStyle=rgba(cs.colour, G.alpha);
+            // batches keep each path small; one path for a whole week is very slow to stroke
+            let n=0; g.beginPath();
+            for (const t of G.tracks){ if (t.cls!==c) continue; const [j0,j1]=range(t); if (j1>j0) pathFor(g,t,j0,j1); if (++n%200===0){ g.stroke(); g.beginPath(); } }
+            g.stroke();
+          }
+        } else strokeRamp(g, G.tracks, G.alpha);
       }
     }
   }
@@ -194,6 +227,52 @@ function dirName(g, d){ const D=gateDirs(g); return d===1 ? (g.dirA||D.gA) : (g.
 function haloText(g, text, x, y, size, colour, align='center', weight=600){
   g.font=`${weight} ${size}px "Barlow Semi Condensed", "Arial Narrow", sans-serif`; g.textAlign=align; g.textBaseline='middle';
   g.lineWidth=Math.max(3,size*0.32); g.strokeStyle='rgba(6,10,8,.88)'; g.lineJoin='round'; g.strokeText(text,x,y); g.fillStyle=colour; g.fillText(text,x,y);
+}
+
+// Does segment p→q touch the rectangle r={x0,y0,x1,y1}?
+function segHitsRect(px,py,qx,qy,r){
+  const inside=(x,y)=>x>=r.x0&&x<=r.x1&&y>=r.y0&&y<=r.y1; if (inside(px,py)||inside(qx,qy)) return true;
+  const cross=(ax,ay,bx,by,cx,cy,dx,dy)=>{ const d=(bx-ax)*(dy-cy)-(by-ay)*(dx-cx); if (!d) return false; const t=((cx-ax)*(dy-cy)-(cy-ay)*(dx-cx))/d, u=((cx-ax)*(by-ay)-(cy-ay)*(bx-ax))/d; return t>=0&&t<=1&&u>=0&&u<=1; };
+  return cross(px,py,qx,qy,r.x0,r.y0,r.x1,r.y0)||cross(px,py,qx,qy,r.x1,r.y0,r.x1,r.y1)||cross(px,py,qx,qy,r.x1,r.y1,r.x0,r.y1)||cross(px,py,qx,qy,r.x0,r.y1,r.x0,r.y0);
+}
+// Gate labels as small pills. Each takes the candidate spot that covers no gate line, arrow,
+// count or other label. style.gateLabels: 'number' (key in the legend), 'name' or 'none'.
+function drawGateLabels(g, jobs, ls, exporting){
+  const mode=st.style.gateLabels||'name'; if (mode==='none' || !jobs.length) return;
+  const cw=g.canvas.width/(exporting?1:DPR), ch=g.canvas.height/(exporting?1:DPR), col=st.style.gateColour;
+  const lines=[], taken=[];
+  for (const j of jobs){
+    lines.push([j.ax,j.ay,j.bx,j.by]);
+    const mx=(j.ax+j.bx)/2, my=(j.ay+j.by)/2;
+    for (const sgn of [1,-1]){ const tx=mx+j.nx*j.off*sgn, ty=my+j.ny*j.off*sgn; lines.push([mx,my,tx,ty]);
+      if (st.style.badges){ const cx=tx+j.nx*(ls*1.6)*sgn, cy=ty+j.ny*(ls*1.6)*sgn; taken.push({x0:cx-ls*1.2,y0:cy-ls*0.7,x1:cx+ls*1.2,y1:cy+ls*0.7}); } }
+  }
+  const font=`700 ${ls}px "Barlow Semi Condensed", "Arial Narrow", sans-serif`, padX=ls*0.5, hgt=ls*1.5;
+  jobs.forEach((j,idx)=>{
+    const num=String(st.proj.gates.indexOf(j.gt)+1), total=st.style.badges&&A.gate[j.gt.id]?fmt(A.gate[j.gt.id].n):'';
+    const name = mode==='name' ? j.gt.name : num;
+    g.font=font; const wName=g.measureText(name).width, wTot=total?g.measureText(total).width+ls*0.6:0, w=wName+wTot+padX*2;
+    const L=Math.hypot(j.bx-j.ax,j.by-j.ay)||1, ux=(j.bx-j.ax)/L, uy=(j.by-j.ay)/L, mx=(j.ax+j.bx)/2, my=(j.ay+j.by)/2, gap=ls*0.9, far=j.off+ls*3.4;
+    const anchors=[[j.ax-ux*gap,j.ay-uy*gap,j.ax,j.ay],[j.bx+ux*gap,j.by+uy*gap,j.bx,j.by],[mx+j.nx*far,my+j.ny*far,mx,my],[mx-j.nx*far,my-j.ny*far,mx,my],
+      [j.ax-ux*gap*3,j.ay-uy*gap*3,j.ax,j.ay],[j.bx+ux*gap*3,j.by+uy*gap*3,j.bx,j.by]];
+    let best=null;
+    anchors.forEach(([px,py,gx,gy],ai)=>{ for (const hx of [0,-1,-0.5]) for (const vy of [-0.5,-1.15,0.15]){
+      const r={x0:px+hx*w, y0:py+vy*hgt, x1:px+hx*w+w, y1:py+vy*hgt+hgt};
+      let cost=ai*2+Math.abs(hx+0.5)*1.5+Math.abs(vy+0.5)*3;
+      for (const [a,b,c,d] of lines) if (segHitsRect(a,b,c,d,{x0:r.x0-2,y0:r.y0-2,x1:r.x1+2,y1:r.y1+2})) cost+=1000;
+      for (const t of taken) if (r.x0<t.x1+3&&r.x1>t.x0-3&&r.y0<t.y1+3&&r.y1>t.y0-3) cost+=1000;
+      if (r.x0<4||r.y0<4||r.x1>cw-4||r.y1>ch-4) cost+=600;
+      if (!best||cost<best.cost) best={cost,r,gx,gy};
+    } });
+    const r=best.r; taken.push(r);
+    // leader from the gate to the pill when they are apart
+    const cx=Math.max(r.x0,Math.min(r.x1,best.gx)), cy=Math.max(r.y0,Math.min(r.y1,best.gy));
+    if (Math.hypot(cx-best.gx,cy-best.gy)>ls*1.2){ g.strokeStyle='rgba(6,10,8,.8)'; g.lineWidth=3.5; g.beginPath(); g.moveTo(best.gx,best.gy); g.lineTo(cx,cy); g.stroke(); g.strokeStyle=col; g.lineWidth=1.5; g.setLineDash([]); g.beginPath(); g.moveTo(best.gx,best.gy); g.lineTo(cx,cy); g.stroke(); g.setLineDash([]); }
+    const rad=hgt/2; g.beginPath(); g.moveTo(r.x0+rad,r.y0); g.arcTo(r.x1,r.y0,r.x1,r.y1,rad); g.arcTo(r.x1,r.y1,r.x0,r.y1,rad); g.arcTo(r.x0,r.y1,r.x0,r.y0,rad); g.arcTo(r.x0,r.y0,r.x1,r.y0,rad); g.closePath();
+    g.fillStyle='rgba(6,10,8,.82)'; g.fill(); g.strokeStyle=rgba(col,0.9); g.lineWidth=1; g.stroke();
+    g.font=font; g.textBaseline='middle'; g.textAlign='left'; g.fillStyle=col; g.fillText(name, r.x0+padX, (r.y0+r.y1)/2+0.5);
+    if (total){ g.fillStyle='#ffffff'; g.font=`600 ${ls*0.92}px "Barlow Semi Condensed", "Arial Narrow", sans-serif`; g.fillText(total, r.x0+padX+wName+ls*0.6, (r.y0+r.y1)/2+0.5); }
+  });
 }
 
 const LENS_COLOUR='#e879f9', CP_COLOUR='#5eead4';
@@ -221,8 +300,11 @@ function drawOverlays(g, v, exporting){
     haloText(g, rf.m? rf.m+' m' : 'set length', (ax+bx)/2+nx*2.4, (ay+by)/2+ny*2.4, ls*0.85, '#7ee0c3');
     if (sel && !exporting && !v.map){ handle(g,ax,ay,'#7ee0c3'); handle(g,bx,by,'#7ee0c3'); }
   }
-  // gates
-  for (const gt of st.proj.gates){
+  // gates: lines and arrows first, then labels placed clear of every gate line
+  const gateJobs=[];
+  // the Gates toggle hides them, except while a gate is being drawn or is selected
+  const showGates = st.layers.gates!==false || st.tool==='gate' || (st.sel&&st.sel.type==='gate');
+  for (const gt of showGates ? st.proj.gates : []){
     const A_=toScr2(gt.ax,gt.ay,v), B_=toScr2(gt.bx,gt.by,v); if (!ok(A_)||!ok(B_)) continue;
     const [ax,ay]=A_, [bx,by]=B_, sel=st.sel&&st.sel.id===gt.id;
     const col=st.style.gateColour;
@@ -236,18 +318,10 @@ function drawOverlays(g, v, exporting){
       const ah=6*(exporting?1.4:1); g.beginPath(); g.moveTo(tx+D.nx*ah*sgn,ty+D.ny*ah*sgn); g.lineTo(tx-D.ny*ah*0.7,ty+D.nx*ah*0.7); g.lineTo(tx+D.ny*ah*0.7,ty-D.nx*ah*0.7); g.closePath(); g.fill();
       if (st.style.badges && A.gate[gt.id]){ const n=d===1?A.gate[gt.id].a:A.gate[gt.id].b; haloText(g, fmt(n), tx+D.nx*(ls*1.6)*sgn, ty+D.ny*(ls*1.6)*sgn, ls*0.92, '#ffffff', 'center', 600); }
     }
-    // label beyond the end nearer the frame centre, so it stays on screen
-    const L=Math.hypot(bx-ax,by-ay)||1; let ux=(bx-ax)/L, uy=(by-ay)/L;
-    const cw=(g.canvas.width/(exporting?1:DPR)), cxs=v.map ? cw/2 : S.width/2*v.s+v.ox, cys=v.map ? g.canvas.height/(exporting?1:DPR)/2 : S.height/2*v.s+v.oy;
-    let ex=ax, ey=ay, sgnE=-1; if (Math.hypot(bx-cxs,by-cys) < Math.hypot(ax-cxs,ay-cys)){ ex=bx; ey=by; sgnE=1; }
-    const lab = gt.name + (st.style.badges&&A.gate[gt.id]? '  '+fmt(A.gate[gt.id].n):'');
-    g.font=`700 ${ls}px "Barlow Semi Condensed", sans-serif`; const tw=g.measureText(lab).width;
-    let lx=ex+ux*sgnE*10, ly=ey+uy*sgnE*10 + (Math.abs(uy)>0.8? sgnE*uy*ls*0.6:0);
-    const right = ux*sgnE<0; // text extends away from the line
-    if (right && lx-tw<4) lx=tw+4; if (!right && lx+tw>cw-4) lx=cw-4-tw;
-    haloText(g, lab, lx, ly, ls, col, right?'right':'left', 700);
+    gateJobs.push({gt, ax, ay, bx, by, nx:D.nx, ny:D.ny, off});
     if (sel && !exporting && !v.map){ handle(g,ax,ay,col); handle(g,bx,by,col); }
   }
+  drawGateLabels(g, gateJobs, ls, exporting);
   if (exporting) return;
   drawCalibration(g, v, ls);
   // interactions markers
@@ -346,11 +420,14 @@ function renderLegend(){
   else for (const c of S.classes){ const cs=st.style.cls[c]; if (!cs.show) continue; h+=`<div class="row"><i style="background:${cs.colour}"></i>${esc(cs.label)}</div>`; }
   if (st.layers.speed && A.speedRange){ h+=`<div class="row" style="font-weight:600;margin-top:4px">Mean speed per cell</div><div class="ramp" style="background:linear-gradient(90deg,${SPEED_RAMP.join(',')})"></div><div class="ends"><span>${fmt(A.speedRange[0])}</span><span>${fmt(A.speedRange[1])} ${esc(S.speedLabel)}</span></div>`; }
   if (st.layers.heat||st.layers.dwell){ h+=`<div class="row" style="font-weight:600;margin-top:4px">${st.layers.dwell?'Time spent (dwell)':'Objects passing'}</div><div class="ramp" style="background:linear-gradient(90deg,${rgba(st.style.heatColour,0.15)},${st.style.heatColour},#fff)"></div><div class="ends"><span>Low</span><span>High</span></div>`; }
+  if ((st.style.gateLabels||'name')==='number' && st.proj.gates.length){ h+=`<div class="row" style="font-weight:600;margin-top:4px">Gates</div>`+st.proj.gates.map((gt,i)=>`<div class="row"><b style="color:${st.style.gateColour};min-width:14px">${i+1}</b>${esc(gt.name)}${st.style.badges&&A.gate[gt.id]?` <span style="opacity:.7;margin-left:6px">${fmt(A.gate[gt.id].n)}</span>`:''}</div>`).join(''); }
   if (st.layers.ends) h+=`<div class="row" style="margin-top:4px">○ start &nbsp;● end &nbsp;<span style="color:#ffcf4a">◯</span> likely track break</div>`;
   if (st.layers.conflicts && A.inter && A.inter.length) h+=`<div class="row"><span style="color:#ff5c5c">◇</span> PET &lt; 1 s <span style="color:#ffb020;margin-left:6px">◇</span> 1–${st.an.pet} s</div>`;
   if (isMap()){ const v=st.mapView, m=[1,2,5,10,20,50,100,200,500].find(x=>x*v.s>=60)||1000; h+=`<div class="row" style="margin-top:4px;gap:6px"><span style="display:inline-block;width:${m*v.s}px;height:4px;border:1px solid currentColor;border-top:0"></span>${m} m · north up</div>`; }
   if (A.selection) h+=`<div class="row" style="margin-top:4px;gap:8px"><span>Selection: <b>${esc(A.selection.name)}</b> (${fmt(A.selCount)})</span><button class="btn small" id="clearSel" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)">Show all</button></div>`;
   if (st.highlight) h+=`<div class="row" style="margin-top:4px;gap:8px"><span>Highlighted: <b>${esc(st.hlLabel)}</b> (${fmt(st.highlight.size)})</span><button class="btn small" id="clearHl" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)">Clear</button><button class="btn small" id="saveHl" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)" title="Keep these tracks as a saved selection">Save as selection</button>${TBBridge.filterTracks?`<button class="btn small" id="filterHl" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)" title="Filter the other visuals on this report page to these tracks">Filter report</button>`:''}</div>`;
   if (TBBridge.filterTracks && st.reportFilter) h+=`<div class="row" style="gap:8px"><span>Report filtered to <b>${fmt(st.reportFilter)}</b> tracks</span><button class="btn small" id="clearFilter" style="background:transparent;color:inherit;border-color:rgba(255,255,255,.25)">Clear filter</button></div>`;
-  $('#legend').innerHTML=h; $('#legend').hidden=!h;
+  // hidden unless the Legend toggle is on, or it carries controls for a highlight, selection or report filter
+  const need = st.layers.legend || st.highlight || A.selection || (TBBridge.filterTracks && st.reportFilter);
+  $('#legend').innerHTML=h; $('#legend').hidden=!h || !need;
 }

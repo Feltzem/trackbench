@@ -54,12 +54,40 @@ function bindCharts(root){
 }
 function clsSeries(){ return st.S.classes.filter(c=>st.style.cls[c].show).map(c=>({key:c, label:st.style.cls[c].label, colour:st.style.cls[c].colour})); }
 function intervalBins(times, clsOf, I){
-  const sc=TB.clockSec(st.survey.start), w0=st.win[0], w1=st.win[1];
-  const b0=Math.floor((sc+w0)/I), b1=Math.floor((sc+w1-1e-6)/I); const bins=[];
+  const sc=TB.clockSec(st.survey.start), w0=st.win[0], w1=st.win[1]; let b0, b1;
+  if (foldDays()){
+    b0=Infinity; b1=-Infinity;
+    for (const t of times){ const k=Math.floor(((sc+t)%86400)/I); if (k<b0) b0=k; if (k>b1) b1=k; }
+    if (b1<b0){ b0=0; b1=0; }
+  } else { b0=Math.floor((sc+w0)/I); b1=Math.floor((sc+w1-1e-6)/I); }
+  const bins=[];
   for (let b=b0;b<=b1;b++) bins.push({label:TB.fmtClock(b*I), full:`${TB.fmtClock(b*I)}–${TB.fmtClock((b+1)*I)}`, start:b*I, vals:{}, n:0});
-  times.forEach((t,i)=>{ const k=Math.floor((sc+t)/I)-b0; if (k<0||k>=bins.length) return; const c=clsOf(i); bins[k].vals[c]=(bins[k].vals[c]||0)+1; bins[k].n++; });
+  times.forEach((t,i)=>{ const k=clockBin(t,I)/I-b0; if (k<0||k>=bins.length) return; const c=clsOf(i); bins[k].vals[c]=(bins[k].vals[c]||0)+1; bins[k].n++; });
   return bins;
 }
+
+// Calendar days that have tracks. d counts days from the survey date; clock time is start + t.
+function surveyDays(){
+  const S=st.S; if (!S) return [];
+  const key=S.fileName+'|'+S.tracks.length+'|'+st.survey.start+'|'+st.survey.date;
+  if (_daysCache && _daysCache.S===S && _daysCache.key===key) return _daysCache.days;
+  const sc=TB.clockSec(st.survey.start), seen=new Map();
+  for (const tr of S.tracks){ const d=Math.floor((sc+tr.t0)/86400); let r=seen.get(d); if (!r){ r={d, n:0, t0:Infinity, t1:-Infinity}; seen.set(d,r); } r.n++; if (tr.t0<r.t0) r.t0=tr.t0; if (tr.t1>r.t1) r.t1=tr.t1; }
+  const base=TB.dayNumber(st.survey.date), dl=(n,o)=>new Date(n*86400000).toLocaleDateString('en-NZ',Object.assign({timeZone:'UTC'},o));
+  const days=[...seen.values()].sort((a,b)=>a.d-b.d).map(r=>Object.assign(r, {date: base!=null?TB.dayIso(base+r.d):'',
+    label: base!=null ? dl(base+r.d,{weekday:'short',day:'numeric',month:'short'}).replace(',','') : 'Day '+(r.d+1),
+    short: base!=null ? dl(base+r.d,{weekday:'short',day:'numeric'}).replace(',','') : 'D'+(r.d+1)}));
+  _daysCache={S, key, days};
+  return days;
+}
+function activeDays(){ return surveyDays().filter(d=>!st.daysOff.has(d.d)); }
+function dayOfT(t){ return Math.floor((TB.clockSec(st.survey.start)+t)/86400); }
+// Several days in view: interval charts fold onto one clock day and sum the days.
+function foldDays(){ return activeDays().length>1 && (st.win[1]-st.win[0])>86400; }
+// Start of the interval a time falls in, as clock seconds (folded onto one day when several days are in view).
+function clockBin(t, I){ const c=TB.clockSec(st.survey.start)+t; return Math.floor((foldDays()?c%86400:c)/I)*I; }
+function foldNote(){ return foldDays() ? ` · sum of ${activeDays().length} days` : ''; }
+function peakWhen(ph){ const d=surveyDays(); if (d.length<2) return TB.fmtClock(ph.start); const day=d.find(x=>x.d===Math.floor(ph.start/86400)); return `${day?day.label+' ':''}${TB.fmtClock(ph.start)}`; }
 function legendRow(series){ return `<div class="legend-row">${series.map(s=>`<span><i style="background:${s.colour}"></i>${esc(s.label)}</span>`).join('')}</div>`; }
 
 function routeCounts(){

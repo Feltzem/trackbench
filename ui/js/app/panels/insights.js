@@ -13,7 +13,7 @@ function pInsights(){
   const countedShare = n? 1-A.uncounted.length/n : 0;
   let h=`<div class="kpis">
     <div class="kpi"><span class="k">Objects tracked</span><span class="v">${fmt(n)}</span><span class="s">${S.classes.filter(c=>byC[c]).map(c=>`${fmt(byC[c])} ${esc(st.style.cls[c].label.toLowerCase())}`).join(' · ')||'None in this window'}</span></div>
-    <div class="kpi"><span class="k">Peak hour${busiest?' · '+esc(busiest.g.name):''}</span><span class="v">${busiest&&busiest.d.ph? TB.fmtClock(busiest.d.ph.start):'—'}</span><span class="s">${busiest&&busiest.d.ph? `${fmt(busiest.d.ph.vol)} objects${isFinite(busiest.d.ph.phf)?' · PHF '+busiest.d.ph.phf.toFixed(2):' · window under 1 h'}`:'Draw a gate to find peaks'}</span></div>
+    <div class="kpi"><span class="k">Peak hour${busiest?' · '+esc(busiest.g.name):''}</span><span class="v">${busiest&&busiest.d.ph? peakWhen(busiest.d.ph):'—'}</span><span class="s">${busiest&&busiest.d.ph? `${fmt(busiest.d.ph.vol)} objects${isFinite(busiest.d.ph.phf)?' · PHF '+busiest.d.ph.phf.toFixed(2):' · window under 1 h'}`:'Draw a gate to find peaks'}</span></div>
     <div class="kpi"><span class="k">Counted at a gate</span><span class="v">${pct(countedShare)}</span><span class="s">${fmt(A.uncounted.length)} tracks cross no gate</span></div>
     <div class="kpi"><span class="k">Mean speed</span><span class="v">${fmt(meanSp, S.calibrated?1:0)}</span><span class="s">${esc(S.speedLabel)}${S.calibrated?'':' · add a scale reference for km/h'}</span></div>
   </div>`;
@@ -22,12 +22,12 @@ function pInsights(){
   // activity profile (objects first seen per interval)
   const I = (st.win[1]-st.win[0])>4*3600 ? 1800 : (st.win[1]-st.win[0])>3600 ? 900 : 300;
   const bins=intervalBins(vis.map(t=>t.t0), i=>vis[i].cls, I); const ser=clsSeries();
-  h+=`<div class="sec"><div class="sec-head"><h3>Activity through the day</h3><span class="small muted">objects entering view per ${I/60} min</span></div>${stackChart(bins, ser, {aria:'Objects per interval by mode', unit:'objects'})}${ser.length>1?legendRow(ser):''}</div>`;
+  h+=`<div class="sec"><div class="sec-head"><h3>Activity through the day</h3><span class="small muted">objects entering view per ${I/60} min${foldNote()}</span></div>${stackChart(bins, ser, {aria:'Objects per interval by mode', unit:'objects'})}${ser.length>1?legendRow(ser):''}</div>`;
   // findings
   const F=[];
   if (busiest && busiest.d.ph && busiest.d.n){
     const ph=busiest.d.ph; const allDay=busiest.d.n;
-    F.push({tag:'insight', html:`<b>${esc(busiest.g.name)}</b> is the busiest gate with ${fmt(allDay)} objects. Its peak hour is <b>${TB.fmtClock(ph.start)}–${TB.fmtClock(ph.start+3600)}</b> with ${fmt(ph.vol)} (${pct(ph.vol/allDay)} of the window total)${isFinite(ph.phf)?`. The peak hour factor is ${ph.phf.toFixed(2)}${ph.phf<0.7?', so demand is concentrated in a short burst, typical of school start or finish':''}`:''}.`, act:'Open counts', do:`gate:${busiest.g.id}`});
+    F.push({tag:'insight', html:`<b>${esc(busiest.g.name)}</b> is the busiest gate with ${fmt(allDay)} objects. Its peak hour is <b>${peakWhen(ph)}–${TB.fmtClock(ph.start+3600)}</b> with ${fmt(ph.vol)} (${pct(ph.vol/allDay)} of the window total)${isFinite(ph.phf)?`. The peak hour factor is ${ph.phf.toFixed(2)}${ph.phf<0.7?', so demand is concentrated in a short burst, typical of school start or finish':''}`:''}.`, act:'Open counts', do:`gate:${busiest.g.id}`});
   }
   for (const {g,d} of gates){ if (d.n<20) continue; const a=d.a/d.n; if (a>0.65||a<0.35){ const major=a>0.5?1:2; F.push({tag:'insight', html:`At <b>${esc(g.name)}</b>, ${pct(Math.max(a,1-a))} of objects travel <b>${esc(dirName(g,major))}</b>. Flow is strongly tidal.`, do:`gate:${g.id}`, act:'Open counts'}); } }
   // top route
