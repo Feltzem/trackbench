@@ -45,6 +45,17 @@ async fn pick_csv(app: AppHandle) -> Option<String> {
     pick(&app, "DataFromSky trajectory export", &["csv", "txt"]).map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Ask for one or several trajectory CSVs (a week of survey days). Returns their paths.
+#[tauri::command]
+async fn pick_csvs(app: AppHandle) -> Vec<String> {
+    app.dialog()
+        .file()
+        .add_filter("DataFromSky trajectory export", &["csv", "txt"])
+        .blocking_pick_files()
+        .map(|v| v.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned()).collect())
+        .unwrap_or_default()
+}
+
 /// Parse a DFS trajectory CSV and hand the tracks to the UI as compact binary.
 #[tauri::command]
 async fn load_tracks(path: String) -> Result<Response, String> {
@@ -204,7 +215,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         b.build(app)
     };
     let file = SubmenuBuilder::new(app, "File")
-        .item(&item("open_csv", "Open Trajectory CSV…", Some("CmdOrCtrl+O"))?)
+        .item(&item("open_csv", "Open Trajectory CSVs…", Some("CmdOrCtrl+O"))?)
+        .item(&item("add_day", "Add Survey Days…", Some("CmdOrCtrl+Shift+D"))?)
         .item(&item("open_img", "Open Background Frame…", Some("CmdOrCtrl+Shift+O"))?)
         .item(&item("open_proj", "Open Project…", None)?)
         .separator()
@@ -212,6 +224,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&item("export_xlsx", "Export Survey Workbook…", Some("CmdOrCtrl+E"))?)
         .item(&item("export_csv", "Export Gate Crossings…", None)?)
+        .item(&item("export_pbi", "Export Track Points for Power BI…", None)?)
         .item(&item("export_png", "Export Snapshot…", None)?)
         .item(&item("export_gpkg", "Export GIS GeoPackage…", None)?)
         .item(&item("export_geojson", "Export GIS GeoJSON…", None)?)
@@ -276,6 +289,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             pick_csv,
+            pick_csvs,
             load_tracks,
             pick_image,
             pick_project,

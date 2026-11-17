@@ -19,6 +19,9 @@ pb.addEventListener('click', e=>{
   const dcp=t.closest('[data-delcp]'); if (dcp){ snapshot(); st.proj.camera.cps=st.proj.camera.cps.filter(p=>p.id!==dcp.dataset.delcp); if (st.selCp===dcp.dataset.delcp) st.selCp=null; projChanged(true); return; }
   const dl=t.closest('[data-dellline]'); if (dl){ snapshot(); st.proj.camera.lines=st.proj.camera.lines.filter(x=>x.id!==dl.dataset.dellline); projChanged(false); return; }
   const se=t.closest('[data-se-gdel]'); if (se){ st.selEdit.rules.gates.splice(+se.dataset.seGdel,1); renderPanel(); return; }
+  const gl=t.closest('[data-gatelabels]'); if (gl){ st.style.gateLabels=gl.dataset.gatelabels; styleChanged(); renderLegend(); return; }
+  const dhd=t.closest('[data-dhdir]'); if (dhd){ st.dhDir=+dhd.dataset.dhdir; renderPanel(); return; }
+  const addDay=t.closest('[data-addday]'); if (addDay){ openWhat('day'); return; }
   const cm=t.closest('[data-cm]'); if (cm){ st.an.countMode=cm.dataset.cm; persist(); refresh(); return; }
   const cg=t.closest('[data-cgate]'); if (cg){ st.countGate=cg.dataset.cgate; renderPanel(); return; }
   const qc=t.closest('[data-qcat]'); if (qc){ const ids=A.quality.categories[qc.dataset.qcat]||[]; highlight(new Set(ids), qc.dataset.qcat.replace(/[A-Z]/g,m=>' '+m.toLowerCase())); return; }
@@ -38,13 +41,14 @@ pb.addEventListener('click', e=>{
   const fg=t.closest('[data-flipgate]'); if (fg){ snapshot(); const g=st.proj.gates.find(x=>x.id===fg.dataset.flipgate); [g.ax,g.ay,g.bx,g.by]=[g.bx,g.by,g.ax,g.ay]; [g.dirA,g.dirB]=[g.dirB,g.dirA]; [g.roleA,g.roleB]=[g.roleB,g.roleA]; projChanged(true); return; }
   const gi=t.closest('[data-gitem]'); if (gi && !t.closest('input,button,select,textarea')){ st.sel={type:'gate',id:gi.dataset.gitem}; renderPanel(); requestRender(); return; }
   const ts=t.closest('[data-theme-set]'); if (ts){ st.style.theme=ts.dataset.themeSet; applyTheme(); persist(); renderPanel(); return; }
-  const cb=t.closest('[data-colby]'); if (cb){ st.style.colourBy=cb.dataset.colby; persist(); renderPanel(); requestRender(true); return; }
+  const cb=t.closest('[data-colby]'); if (cb){ st.style.colourBy=cb.dataset.colby; persist(); renderPanel(); requestRender(true); setTimeout(renderLegend, 60); return; }
   const op=t.closest('[data-open]'); if (op){ openWhat(op.dataset.open); return; }
   const ex=t.closest('[data-export]'); if (ex){ doExport(ex.dataset.export); return; }
 });
 pb.addEventListener('change', e=>{
   const t=e.target;
   if (t.id==='cGate'){ st.countGate=t.value; renderPanel(); }
+  else if (t.id==='dhMode'){ st.dhMode=t.value; renderPanel(); }
   else if (t.id==='cInt'){ st.an.interval=+t.value; persist(); renderPanel(); }
   else if (t.id==='shortDur'){ const value=t.value.trim(); st.an.shortDuration=value&&Number.isFinite(+value)?Math.max(0,+value):1.5; persist(); refresh(); }
   else if (t.id==='shortDist'){ const value=t.value.trim(); st.an.shortDistance=value&&Number.isFinite(+value)?Math.max(0,+value):30; persist(); refresh(); }
@@ -85,6 +89,7 @@ pb.addEventListener('change', e=>{
   else if (t.id==='sGateCol'){ st.style.gateColour=t.value; styleChanged(); }
   else if (t.id==='sRegCol'){ st.style.regionColour=t.value; styleChanged(); }
   else if (t.id==='sBg'){ st.style.bgShow=t.checked; styleChanged(); }
+  else if (t.id==='sAutoAlpha'){ st.style.autoAlpha=t.checked; styleChanged(); }
   else if (t.id==='sBadges'){ st.style.badges=t.checked; styleChanged(); }
 });
 pb.addEventListener('input', e=>{

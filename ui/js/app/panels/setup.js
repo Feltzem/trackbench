@@ -10,7 +10,9 @@ function pSetup(){
   <div class="row2"><label class="field"><span>Location</span><input class="inp" data-sv="location" value="${esc(sv.location)}"></label></div>
   <div class="row2"><label class="field"><span>Your name, for reviews and corrections</span><input class="inp" id="reviewerIn" value="${esc(st.reviewer)}" placeholder="e.g. Sam"></label><label class="field"><span>Date</span><input class="inp" type="date" data-sv="date" value="${esc(sv.date)}"></label></div>
   <div class="row2"><label class="field"><span>Video start time</span><input class="inp" type="time" step="1" data-sv="start" value="${esc(sv.start)}"></label><label class="field"><span>Min detection score</span><input class="inp" type="number" min="0" max="100" id="minScore" value="${st.an.minScore}"></label></div>
-  <span class="small muted">${esc(S.fileName)} · ${fmt(S.tracks.length)} tracks · ${fmt(S.np)} points · ${fmt(1/S.dt,2)} fps · positions in ${esc(S.posUnit)}, speeds in ${esc(S.speedUnit)}</span></div>`;
+  <span class="small muted">${esc(S.fileName)} · ${fmt(S.tracks.length)} tracks · ${fmt(S.np)} points · ${fmt(1/S.dt,2)} fps · positions in ${esc(S.posUnit)}, speeds in ${esc(S.speedUnit)}</span>
+  ${TBBridge.canOpenCsv?`<div class="sec-head"><span class="small muted">${S.dayParts?`${S.dayParts.length} survey days loaded: ${esc(surveyDays().map(d=>d.label).join(', '))}`:'One survey day loaded.'}</span><button class="btn small" data-addday>Add days…</button></div>
+  <span class="small muted">Days from the same camera share the gates and the video start time. Counts then show by day and hour.</span>`:''}</div>`;
   // gates
   h+=`<div class="sec"><div class="sec-head"><h3>Gates</h3><button class="btn small" data-do="tool:gate">Draw a gate</button></div>`;
   if (!st.proj.gates.length) h+=`<span class="small muted">No gates yet.</span>`;

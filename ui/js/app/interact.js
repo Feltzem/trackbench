@@ -206,24 +206,38 @@ window.addEventListener('keyup', e=>{ if (e.key===' '){ const tag=(e.target.tagN
 $('#layerGrp').addEventListener('click', e=>{ const b=e.target.closest('.tog'); if (!b) return; const k=b.dataset.layer; st.layers[k]=!st.layers[k];
   if (k==='heat'&&st.layers.heat){ st.layers.dwell=false; } if (k==='dwell'&&st.layers.dwell){ st.layers.heat=false; }
   document.querySelectorAll('#layerGrp .tog').forEach(x=>x.setAttribute('aria-pressed', st.layers[x.dataset.layer])); requestRender(true); renderLegend(); });
-$('#modeGrp').addEventListener('click', e=>{ const b=e.target.closest('.tog'); if (!b) return; const c=st.style.cls[b.dataset.cls]; c.show=!c.show; b.setAttribute('aria-pressed',c.show); persist(); refresh(); });
+$('#dayGrp').addEventListener('click', e=>{ const b=e.target.closest('.tog'); if (!b) return; const days=surveyDays();
+  if (b.dataset.day==='all') st.daysOff=new Set();
+  else { const d=+b.dataset.day;
+    if (e.detail>=2 || e.altKey) st.daysOff=new Set(days.map(x=>x.d).filter(x=>x!==d));
+    else { if (st.daysOff.has(d)) st.daysOff.delete(d); else st.daysOff.add(d); if (st.daysOff.size>=days.length) st.daysOff=new Set(); } }
+  applyDays(); });
+$('#modeGrp').addEventListener('click', e=>{ const b=e.target.closest('.tog'); if (!b) return;
+  if (b.dataset.allmodes){ const on=b.dataset.allmodes==='on'; for (const k of st.S.classes) st.style.cls[k].show=on; renderModeChips(); persist(); refresh(); return; }
+  const c=st.style.cls[b.dataset.cls]; c.show=!c.show; b.setAttribute('aria-pressed',c.show); persist(); refresh(); });
 
 /* ---------- timeline ---------- */
 const tl=$('#tl'), tctx=tl.getContext('2d'); let tlHist=null;
 function tlResize(){ const r=tl.getBoundingClientRect(); tl.width=Math.max(1,Math.round(r.width*DPR)); tl.height=Math.max(1,Math.round(r.height*DPR)); tlHist=null; drawTimeline(); }
-function tlX(t){ const S=st.S, W=tl.width/DPR; return (t-S.tmin)/((S.tmax-S.tmin)||1)*W; }
-function tlT(x){ const S=st.S, W=tl.width/DPR; return S.tmin + Math.max(0,Math.min(1,x/W))*(S.tmax-S.tmin); }
+function tlX(t){ const S=st.S, W=tl.width/DPR; return (t-tlRange()[0])/(((tlRange()[1]-tlRange()[0]))||1)*W; }
+function tlT(x){ const S=st.S, W=tl.width/DPR; return tlRange()[0] + Math.max(0,Math.min(1,x/W))*((tlRange()[1]-tlRange()[0])); }
 function drawTimeline(){
   const S=st.S; if (!S) return; const W=tl.width/DPR, H=tl.height/DPR; const g=tctx; g.setTransform(DPR,0,0,DPR,0,0); g.clearRect(0,0,W,H);
-  const nb=Math.max(20,Math.floor(W/4)); const bw=(S.tmax-S.tmin)/nb;
+  const nb=Math.max(20,Math.floor(W/4)); const bw=((tlRange()[1]-tlRange()[0]))/nb;
   const hist=S.classes.map(()=>new Float32Array(nb));
-  for (const t of S.tracks){ const c=st.style.cls[t.cls]; if (!c.show||excludedSet.has(t.id)) continue; const ci=S.classes.indexOf(t.cls); const b=Math.min(nb-1,Math.floor((t.t0-S.tmin)/bw)); hist[ci][b]++; }
+  for (const t of S.tracks){ const c=st.style.cls[t.cls]; if (!c.show||excludedSet.has(t.id)||!dayOn(t)||t.t0<tlRange()[0]||t.t0>tlRange()[1]) continue; const ci=S.classes.indexOf(t.cls); const b=Math.min(nb-1,Math.floor((t.t0-tlRange()[0])/bw)); hist[ci][b]++; }
   let mx=1; for (let b=0;b<nb;b++){ let s=0; for (const h of hist) s+=h[b]; mx=Math.max(mx,s); }
   const top=6, bot=H-14, ph=bot-top;
   // hour ticks
   const sc=TB.clockSec(st.survey.start); g.font='500 10px "JetBrains Mono", monospace'; g.fillStyle='rgba(227,235,231,.55)'; g.textAlign='center'; g.textBaseline='alphabetic';
-  const span=S.tmax-S.tmin; const step = span>6*3600?7200: span>2*3600?3600: span>3600?1800:600;
-  for (let c=Math.ceil((sc+S.tmin)/step)*step; c<=sc+S.tmax; c+=step){ const x=tlX(c-sc); g.fillStyle='rgba(255,255,255,.08)'; g.fillRect(x,top,1,ph); g.fillStyle='rgba(227,235,231,.55)'; g.fillText(TB.fmtClock(c),x,H-2); }
+  const span=(tlRange()[1]-tlRange()[0]); const step = span>6*3600?7200: span>2*3600?3600: span>3600?1800:600;
+  if (span>1.5*86400){
+    // several days: a divider and a label per day, in place of hour ticks
+    let lastX=-99;
+    for (const d of surveyDays()){ if (st.daysOff.has(d.d)||d.t1<tlRange()[0]||d.t0>tlRange()[1]) continue; const xa=tlX(d.t0), xb=tlX(d.t1), xm=(xa+xb)/2;
+      g.fillStyle='rgba(255,255,255,.14)'; g.fillRect(xa,top,1,ph); if (xm-lastX>46){ g.fillStyle='rgba(227,235,231,.7)'; g.fillText(d.short,xm,H-2); lastX=xm; } }
+  } else
+  for (let c=Math.ceil((sc+tlRange()[0])/step)*step; c<=sc+tlRange()[1]; c+=step){ const x=tlX(c-sc); g.fillStyle='rgba(255,255,255,.08)'; g.fillRect(x,top,1,ph); g.fillStyle='rgba(227,235,231,.55)'; g.fillText(TB.fmtClock(c),x,H-2); }
   for (let b=0;b<nb;b++){ let y=bot; const x=b*W/nb; for (let ci=0;ci<hist.length;ci++){ const v=hist[ci][b]; if (!v) continue; const h=v/mx*ph; g.fillStyle=st.style.cls[S.classes[ci]].colour; g.fillRect(x,y-h,Math.max(1,W/nb-1),h); y-=h; } }
   // window shade
   const x0=tlX(st.win[0]), x1=tlX(st.win[1]);
@@ -232,26 +246,26 @@ function drawTimeline(){
   g.fillStyle='#f07a3a'; g.fillRect(x0-1.5,top+ph/2-9,3,18); g.fillRect(x1-1.5,top+ph/2-9,3,18);
   // playhead
   if (st.play.on||st.play.scrub){ const px=tlX(st.play.t); g.fillStyle='#ffffff'; g.fillRect(px-0.75,0,1.5,bot); g.beginPath(); g.moveTo(px-5,0); g.lineTo(px+5,0); g.lineTo(px,6); g.fill(); }
-  const sc0=sc; $('#tlWin').innerHTML = `${TB.fmtClock(sc0+st.win[0])} – ${TB.fmtClock(sc0+st.win[1])}<small>${durTxt(st.win[1]-st.win[0])} window${(st.win[0]>S.tmin+1||st.win[1]<S.tmax-1)?' · double-click to reset':''}</small>`;
+  const sc0=sc; $('#tlWin').innerHTML = `${TB.fmtClock(sc0+st.win[0])} – ${TB.fmtClock(sc0+st.win[1])}<small>${durTxt(st.win[1]-st.win[0])} window${(st.win[0]>tlRange()[0]+1||st.win[1]<tlRange()[1]-1)?' · double-click to reset':''}</small>`;
 }
 function durTxt(s){ const h=Math.floor(s/3600), m=Math.round(s%3600/60); return h? `${h} h ${m?m+' min':''}`.trim() : `${m} min`; }
 let tlDrag=null;
 tl.addEventListener('pointerdown', e=>{ if (!st.S) return; tl.setPointerCapture(e.pointerId); const r=tl.getBoundingClientRect(), x=e.clientX-r.left; const x0=tlX(st.win[0]), x1=tlX(st.win[1]);
-  if (Math.abs(x-x0)<7) tlDrag={m:'l'}; else if (Math.abs(x-x1)<7) tlDrag={m:'r'}; else if (x>x0&&x<x1 && (st.win[1]-st.win[0]) < 0.95*(st.S.tmax-st.S.tmin)) tlDrag={m:'move', x, w0:st.win[0], w1:st.win[1], click:true}; else tlDrag={m:'new', x, click:true};
+  if (Math.abs(x-x0)<7) tlDrag={m:'l'}; else if (Math.abs(x-x1)<7) tlDrag={m:'r'}; else if (x>x0&&x<x1 && (st.win[1]-st.win[0]) < 0.95*((tlRange()[1]-tlRange()[0]))) tlDrag={m:'move', x, w0:st.win[0], w1:st.win[1], click:true}; else tlDrag={m:'new', x, click:true};
 });
 tl.addEventListener('pointermove', e=>{ const r=tl.getBoundingClientRect(), x=e.clientX-r.left; if (!st.S) return;
   if (!tlDrag){ const x0=tlX(st.win[0]), x1=tlX(st.win[1]); tl.style.cursor = (Math.abs(x-x0)<7||Math.abs(x-x1)<7)?'ew-resize': (x>x0&&x<x1)?'grab':'crosshair'; return; }
   const S=st.S, minW=300;
   if (tlDrag.m==='l') st.win[0]=Math.min(tlT(x), st.win[1]-minW);
   else if (tlDrag.m==='r') st.win[1]=Math.max(tlT(x), st.win[0]+minW);
-  else if (tlDrag.m==='move'){ if (Math.abs(x-tlDrag.x)>3) tlDrag.click=false; if (tlDrag.click) return; const dt=tlT(x)-tlT(tlDrag.x); const w=tlDrag.w1-tlDrag.w0; let a=tlDrag.w0+dt; a=Math.max(S.tmin,Math.min(S.tmax-w,a)); st.win=[a,a+w]; }
+  else if (tlDrag.m==='move'){ if (Math.abs(x-tlDrag.x)>3) tlDrag.click=false; if (tlDrag.click) return; const dt=tlT(x)-tlT(tlDrag.x); const w=tlDrag.w1-tlDrag.w0; let a=tlDrag.w0+dt; a=Math.max(tlRange()[0],Math.min(tlRange()[1]-w,a)); st.win=[a,a+w]; }
   else if (tlDrag.m==='new'){ if (Math.abs(x-tlDrag.x)>4){ tlDrag.click=false; const a=tlT(Math.min(x,tlDrag.x)), b=tlT(Math.max(x,tlDrag.x)); st.win=[a, Math.max(b,a+minW)]; } else return; }
   drawTimeline(); scheduleAnalyse();
 });
 tl.addEventListener('pointerup', e=>{ const r=tl.getBoundingClientRect(), x=e.clientX-r.left; const d=tlDrag; tlDrag=null; if (!d) return;
   if (d.click){ st.play.t=tlT(x); st.play.scrub=true; $('#playclock').hidden=false; updClock(); requestRender(); drawTimeline(); updInspectorPlayhead(); } else { renderModeChips(); }
 });
-tl.addEventListener('dblclick', ()=>{ const S=st.S; st.win=[S.tmin,S.tmax]; drawTimeline(); renderModeChips(); scheduleAnalyse(); });
+tl.addEventListener('dblclick', ()=>{ const S=st.S; st.win=[tlRange()[0],tlRange()[1]]; drawTimeline(); renderModeChips(); scheduleAnalyse(); });
 function updClock(){ $('#playclock').textContent = TB.fmtClock(TB.clockSec(st.survey.start)+st.play.t, true); }
 function togglePlay(){
   if (!st.S) return;

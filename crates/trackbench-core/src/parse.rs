@@ -12,7 +12,9 @@
 //! Each row holds the fixed per-object columns followed by repeating groups of
 //! per-frame values. The header lists six per-frame fields, but files exported
 //! with image coordinates carry eight: `x, y, speed, acc, time, image x, image y,
-//! "regions"`. The group size is found from the first quoted field.
+//! "regions"`. The group size is found from the first quoted field. An export
+//! made without traffic regions has five per-frame fields and no quoted field;
+//! its group size comes from the header.
 //!
 //! When the first position columns are not pixels (metres or degrees from a
 //! georegistered export), they are kept as world coordinates beside the image
@@ -201,7 +203,16 @@ pub fn parse_dfs(text: &str, file_name: &str) -> Result<Survey, ParseError> {
         if k == 0 {
             k = (fixed..f.len()).find(|&i| f[i].starts_with('"')).map(|i| i - fixed + 1).unwrap_or(0);
             if k == 0 || (f.len() - fixed) % k != 0 {
-                k = if (f.len() - fixed) % 8 == 0 { 8 } else { 6 };
+                // No quoted regions field. An export without traffic regions lists
+                // five per-frame fields in its header and carries five per point.
+                let head_fields = htok[fixed..].iter().filter(|t| !t.is_empty() && **t != ")").count();
+                k = if head_fields == 5 && (f.len() - fixed) % 5 == 0 {
+                    5
+                } else if (f.len() - fixed) % 8 == 0 {
+                    8
+                } else {
+                    6
+                };
             }
         }
         let n = (f.len() - fixed) / k;
@@ -249,7 +260,7 @@ pub fn parse_dfs(text: &str, file_name: &str) -> Result<Survey, ParseError> {
                 tr.wx.push(num(f[b]));
                 tr.wy.push(num(f[b + 1]));
             }
-            let r = f[b + k - 1].trim_matches('"').trim();
+            let r = if k == 5 { "" } else { f[b + k - 1].trim_matches('"').trim() };
             tr.reg.push(if r.is_empty() || r == "-" {
                 0
             } else {
@@ -317,6 +328,19 @@ mod tests {
         assert_eq!(norm_class(" Heavy Vehicle "), "heavy_vehicle");
         assert_eq!(norm_class("Medium-Vehicle"), "medium_vehicle");
         assert_eq!(norm_class(""), "undefined");
+    }
+
+    #[test]
+    fn five_field_export_without_regions() {
+        let csv = "Track ID; Type; Colour; Licence Plate; Entry Gate; Entry Time [s]; Exit Gate; Exit Time [s]; Traveled Dist. [px]; Avg. Speed [kpx/h]; Trajectory(x [px]; y [px]; Speed [kpx/h]; Total Acc. [pxs-2]; Time [s]; )\n\
+49; Pedestrian; Black; Undefined; - ; - ; - ; - ; 793.73; 56.5; 994.60; 450.20; 135.8; 21.1; 562.00; 996.20; 449.90; 135.1; 19.6; 562.04; 997.80; 449.60; 134.2; 21.0; 562.08; \n";
+        let s = parse_dfs(csv, "20261029.csv").unwrap();
+        assert_eq!(s.tracks.len(), 1);
+        let t = &s.tracks[0];
+        assert_eq!(t.x, vec![994.6, 996.2, 997.8]);
+        assert_eq!(t.y, vec![450.2, 449.9, 449.6]);
+        assert_eq!(t.t, vec![562.00, 562.04, 562.08]);
+        assert!(t.reg.iter().all(|&r| r == 0));
     }
 
     #[test]

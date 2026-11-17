@@ -40,6 +40,8 @@ const TBBridge = (() => {
       basename,
       /** Ask for a CSV. Resolves {survey, path} or null. */
       async openCsv(){ const path = await invoke('pick_csv'); return path ? this.openPath(path) : null; },
+      /** Ask for one or several CSVs. Resolves [{name, load()}]; each load() resolves {survey, path, name}. */
+      async pickCsvs(){ let paths; try { paths = await invoke('pick_csvs'); } catch(e){ const p = await invoke('pick_csv'); paths = p ? [p] : []; } return (paths||[]).map(p => ({ name: basename(p), load: () => this.openPath(p) })); },
       async openPath(path){ const buf = await invoke('load_tracks', { path }); return { survey: TB.decodeTracks(buf), path, name: basename(path) }; },
       async openImage(){ const buf = await invoke('pick_image'); return buf && buf.byteLength ? new Blob([buf]) : null; },
       async openImagePath(path){ const buf = await invoke('read_file', { path }); return new Blob([buf]); },
@@ -73,6 +75,7 @@ const TBBridge = (() => {
     native: false, canOpenCsv: true, canPng: true, canGpkg: false,
     basename,
     async openCsv(){ const f = await pickFile('.csv,.txt,.tlgx'); return f ? this.openFile(f) : null; },
+    async pickCsvs(){ const files = await pickFiles('.csv,.txt,.tlgx'); return files.map(f => ({ name: f.name, load: () => this.openFile(f) })); },
     async openFile(f){
       if (/\.tlgx$/i.test(f.name)) throw new Error('A .tlgx file is encrypted by DataFromSky. In DFS Viewer use Analysis › Export Trajectories to CSV, then open that CSV here.');
       return { survey: TB.parseDFS(await f.text(), f.name), path: null, name: f.name };

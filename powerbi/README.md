@@ -17,6 +17,16 @@ Use `ClockSec` for Time. It needs no date hierarchy and gives correct clock time
 
 The parameters in this setup must be Power Query parameters, created in Power Query Editor. **Modeling › New parameter** creates a model (What-if) parameter instead; it cannot be used by the M query as `DfsCsvPath` or `VideoStart`.
 
+## Large and multi-day surveys
+
+A full day of traffic can hold five million points, and the visual takes about one million rows. For these surveys, prepare the points in the desktop app:
+
+1. Open the first day in TrackBench, set the video start time in Setup, and add the other days with **File › Add Survey Day**.
+2. Hide the modes the report does not need.
+3. **Export › Track points for Power BI (.csv)**. Points are thinned to 5 a second.
+4. Load that CSV with [`powerquery/Track Points (TrackBench export).pq`](powerquery/Track%20Points%20%28TrackBench%20export%29.pq).
+5. Bind **Time ← `Timestamp`** (the field, not its date hierarchy). The Counts tab then shows a **By day and hour** table, and a slicer on `SurveyDate` narrows the visual to one day.
+
 ## Data shape
 
 `Track Points`, one row per point:
