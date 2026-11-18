@@ -151,7 +151,8 @@ function readProjText(t){
     if (p.style) st.style=Object.assign(DEFAULT_STYLE(), p.style, {cls:Object.assign({}, st.style.cls, p.style.cls||{})});
     if (p.analysis) st.an=Object.assign(DEFAULT_ANALYSIS(), p.analysis);
     if (p.survey && p.survey.fileName===st.S.fileName) st.survey=Object.assign(st.survey,p.survey);
-    else if (p.survey && p.survey.start && st.survey.start==='00:00:00'){ st.survey.start=p.survey.start; if (!st.survey.location && p.survey.location) st.survey.location=p.survey.location; }
+    // Not in Power BI: there the time column already carries the clock time, so the start stays 00:00:00.
+    else if (!TBBridge.pbi && p.survey && p.survey.start && st.survey.start==='00:00:00'){ st.survey.start=p.survey.start; if (!st.survey.location && p.survey.location) st.survey.location=p.survey.location; }
     for (const c of st.S.classes) if (!st.style.cls[c]) st.style.cls[c]={colour:TB.CLASS_COLOUR[c]||'#a3aaa7',show:true,label:TB.classLabel(c)};
     applyTheme(); buildChrome(); projChanged(true); drawTimeline(); toast('Project loaded');
   }catch(err){ toast(err.message, 6000); }
