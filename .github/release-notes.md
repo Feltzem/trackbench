@@ -1,3 +1,7 @@
+## What's new in 0.3.1
+
+- **Power BI.** Opening a project file in the visual no longer shifts clock times by the project's video start time.
+
 ## What's new in 0.3.0
 
 - **Several survey days as one survey.** File › Open Trajectory CSVs takes a multi-select, and File › Add Survey Days adds more. Days from the same camera share the gates and the video start time.
