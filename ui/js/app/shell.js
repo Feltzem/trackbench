@@ -28,7 +28,8 @@ function renderDayChips(){
   const dg=$('#dayGrp'), days=surveyDays(); dg.querySelectorAll('.tog').forEach(e=>e.remove());
   dg.hidden = days.length<2; if (dg.hidden) return;
   const mk=(day,label,pressed,title)=>{ const b=document.createElement('button'); b.className='tog'; b.dataset.day=day; b.setAttribute('aria-pressed', pressed); b.title=title; b.innerHTML=label; dg.appendChild(b); };
-  mk('all','All', !st.daysOff.size, 'Show every loaded day');
+  // one button to switch every day on or off, like the Modes row
+  const allOn=!st.daysOff.size; mk(allOn?'none':'all', allOn?'None':'All', false, allOn?'Hide every day':'Show every loaded day');
   for (const d of days) mk(d.d, `${esc(d.label)} <span class="n">${fmt(d.n)}</span>`, !st.daysOff.has(d.d), `${d.label}: ${fmt(d.n)} tracks. Click to switch on or off. Double-click to show this day alone.`);
 }
 // Timeline and window follow the days that are switched on.

@@ -1,3 +1,7 @@
+## What's new in 0.3.2
+
+- **Day chips.** The first button in the Days row switches between All and None. Switching off the last day now leaves no days selected.
+
 ## What's new in 0.3.1
 
 - **Power BI.** Opening a project file in the visual no longer shifts clock times by the project's video start time.

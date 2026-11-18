@@ -208,9 +208,10 @@ $('#layerGrp').addEventListener('click', e=>{ const b=e.target.closest('.tog'); 
   document.querySelectorAll('#layerGrp .tog').forEach(x=>x.setAttribute('aria-pressed', st.layers[x.dataset.layer])); requestRender(true); renderLegend(); });
 $('#dayGrp').addEventListener('click', e=>{ const b=e.target.closest('.tog'); if (!b) return; const days=surveyDays();
   if (b.dataset.day==='all') st.daysOff=new Set();
+  else if (b.dataset.day==='none') st.daysOff=new Set(days.map(x=>x.d));
   else { const d=+b.dataset.day;
     if (e.detail>=2 || e.altKey) st.daysOff=new Set(days.map(x=>x.d).filter(x=>x!==d));
-    else { if (st.daysOff.has(d)) st.daysOff.delete(d); else st.daysOff.add(d); if (st.daysOff.size>=days.length) st.daysOff=new Set(); } }
+    else if (st.daysOff.has(d)) st.daysOff.delete(d); else st.daysOff.add(d); }
   applyDays(); });
 $('#modeGrp').addEventListener('click', e=>{ const b=e.target.closest('.tog'); if (!b) return;
   if (b.dataset.allmodes){ const on=b.dataset.allmodes==='on'; for (const k of st.S.classes) st.style.cls[k].show=on; renderModeChips(); persist(); refresh(); return; }
