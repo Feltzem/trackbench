@@ -145,11 +145,8 @@ function renderLayers(c, W, H, v, dpr, opts={}){
     const [w0,w1]=st.win;
     // Points closer than about a pixel are skipped; gaps between merged fragments and unmapped points start a new line.
     const minD=1.2/v.s;
-    const pathFor=(p, t, j0, j1)=>{ const [X,Y]=trackXY(t,v), brk=t.brk?new Set(t.brk):null; let pen=false, lx=0, ly=0;
-      for (let j=j0;j<=j1;j++){ const x=X[j], y=Y[j]; if (!(Number.isFinite(x)&&Number.isFinite(y))){ pen=false; continue; }
-        const cut=brk&&brk.has(j);
-        if (pen && !cut && j<j1 && Math.abs(x-lx)+Math.abs(y-ly)<minD) continue;
-        if (pen) p.lineTo(x,y); else p.moveTo(x,y); lx=x; ly=y; pen=!cut; } };
+    const pathFor=(p, t, j0, j1)=>{ const [X,Y]=trackXY(t,v);
+      TBHeat.tracePath(p,X,Y,t.brk?new Set(t.brk):null,j0,j1,minD); };
     const range=t=>[t.t0<w0 ? TB.indexAtOrAfter(t,w0) : 0, t.t1>w1 ? TB.indexAtOrBefore(t,w1) : t.n-1];
     // Colour by speed or time: runs of one colour become one polyline, stroked a batch of tracks at a time.
     const strokeRamp=(ctx, tracks, alpha)=>{

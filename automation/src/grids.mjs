@@ -18,14 +18,34 @@ export function heatGrid(p,settings,contexts){
       return {...tr,x,y};
     })};
   }
-  const cells=Math.ceil(S.width/settings.cell)*Math.ceil(S.height/settings.cell);
-  if(cells>1000000)throw new JobError('GRID_LIMIT','Grid exceeds 1,000,000 cells; increase cell size');
   if(settings.gate&&!p.proj.gates.some(g=>g.id===settings.gate))throw new JobError('INVALID_HEATMAP_GATE','Heatmap coverage context references a missing gate');
   const classIntervals=Object.fromEntries(job.resolvedClasses.map(cls=>[cls,contexts?contexts[cls]:usable(job.coverage,window,{gate:settings.gate,cls})]));
   const known=Object.values(classIntervals).every(v=>v!==null);
   const valid=known?Object.values(classIntervals).reduce((v,next)=>intersect(v,next),[window]):null;
   const selected=valid??[window];
   if(settings.perObservedHour&&(valid==null||hours(valid)===0))throw new JobError('UNKNOWN_COVERAGE','Normalized heatmaps require positive common coverage of selected classes');
+  const eligibleTracks=S.tracks.filter(t=>ok(t)&&t.t1>=window[0]&&t.t0<window[1]).length;
+  if(settings.kind==='tracks'){
+    const paths=[];let contributingTracks=0,contributingSamples=0;
+    for(const tr of S.tracks)if(ok(tr)){
+      const breaks=new Set(tr.brk||[]),start=paths.length;
+      for(const [a,b] of selected){
+        let x=[],y=[];
+        const flush=()=>{if(x.length>1){paths.push({x,y});contributingSamples+=x.length;}x=[];y=[];};
+        for(let j=0;j<tr.n;j++){
+          if(tr.t[j]>=a&&tr.t[j]<b){x.push(tr.x[j]);y.push(tr.y[j]);}else flush();
+          if(breaks.has(j))flush();
+        }
+        flush();
+      }
+      if(paths.length>start)contributingTracks++;
+    }
+    const nonempty=paths.length>0;
+    if(!nonempty&&!settings.empty)throw new JobError('NO_MATCHING_DATA','No matching trajectory segments; request empty explicitly for annotated output');
+    return {grid:{paths},frame:[S.width,S.height],valid,classIntervals,nonempty,contributingTracks,contributingSamples,eligibleTracks};
+  }
+  const cells=Math.ceil(S.width/settings.cell)*Math.ceil(S.height/settings.cell);
+  if(cells>1000000)throw new JobError('GRID_LIMIT','Grid exceeds 1,000,000 cells; increase cell size');
   let grid=null;
   for(const [a,b] of selected){
     const g=TB.grids(S,ok,settings.cell,a,b,false,'clipped');
@@ -58,5 +78,5 @@ export function heatGrid(p,settings,contexts){
   if(!nonempty&&!settings.empty)throw new JobError('NO_MATCHING_DATA','No matching heat contributions; request empty explicitly for annotated output');
   if(settings.perObservedHour)for(let i=0;i<values.length;i++)values[i]/=hours(valid);
   return {grid:{...grid,values},frame:[S.width,S.height],valid,classIntervals,nonempty,contributingTracks:tracks.size,contributingSamples,
-    eligibleTracks:S.tracks.filter(t=>ok(t)&&t.t1>=window[0]&&t.t0<window[1]).length};
+    eligibleTracks};
 }

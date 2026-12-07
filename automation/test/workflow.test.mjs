@@ -19,6 +19,8 @@ import { geometryMapping } from '../src/schema.mjs';
 import { runCpu,activeComputeWorkers } from '../src/cpu.mjs';
 import { serializablePrepared } from '../src/compute.mjs';
 import { render } from '../src/render.mjs';
+import { heatGrid } from '../src/grids.mjs';
+import { heatmap } from '../src/schema.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url)), examples=join(here,'..','examples'), cli=join(here,'..','src','cli.mjs');
 const exec=promisify(execFile);
@@ -128,6 +130,23 @@ test('MCP initializes five tools, matches CLI pixels, writes analysis/batch and 
   const mcp=JSON.parse(exported.content[0].text), {stdout}=await exec(process.execPath,[cli,'heatmap','--input',input,'--classes','car','--width','320','--height','180','--smoothing','0','--output',join(out,'cli.png')]);
   const cliResult=JSON.parse(stdout);assert.deepEqual(mcp.settings,cliResult.settings);
   assert.deepEqual(PNG.sync.read(await readFile(mcp.path)).data,PNG.sync.read(await readFile(cliResult.path)).data);
+  const trackInput=join(dir,'tracks.csv'),background=join(dir,'background.png');
+  await writeFile(trackInput,'Track ID;Type;Score [%];Trajectory(x [px];y [px];Speed [kpx/h];Total Acc. [pxs-2];Time [s])\n1;bicycle;100;8;12;10;0;0;56;12;10;0;1\n2;pedestrian;100;8;40;10;0;0;56;40;10;0;1');
+  const bg=new PNG({width:64,height:64});
+  for(let i=0;i<bg.data.length;i+=4)bg.data.set([20,30,40,255],i);
+  await writeFile(background,PNG.sync.write(bg));
+  const tracks=await client.callTool({name:'export_heatmap',arguments:{job:{
+    schemaVersion:1,input:trackInput,classes:['bicycle'],frame:[64,64],output:join(out,'tracks.png'),
+    heatmap:{kind:'tracks',background,colour:'#00ff00',lineWidth:2,opacity:1}
+  }}});
+  assert.equal(tracks.isError,false,JSON.stringify(tracks));
+  const trackResult=JSON.parse(tracks.content[0].text),trackPng=PNG.sync.read(await readFile(trackResult.path));
+  assert.equal(trackResult.contributingTracks,1);assert.equal(trackResult.contributingSamples,2);
+  assert.equal(trackResult.settings.maximum,null);assert.ok(trackResult.backgroundHash);
+  const pixel=(x,y)=>Array.from(trackPng.data.subarray((y*64+x)*4,(y*64+x)*4+4));
+  assert.deepEqual(pixel(32,12),[0,255,0,255]);
+  assert.deepEqual(pixel(32,40),[20,30,40,255],'pedestrians are not drawn');
+  assert.deepEqual(pixel(32,16),[20,30,40,255],'no density heat surrounds the line');
   const analysis=await client.callTool({name:'analyse_survey',arguments:{job:{schemaVersion:1,input,output:join(out,'analysis')}}});
   assert.equal(analysis.isError,false);
   const file=join(dir,'monitoring.json'),recipe=JSON.parse(await readFile(file));recipe.outputs.directory=out;recipe.outputs.formats=['json'];await writeFile(file,JSON.stringify(recipe));
@@ -137,6 +156,19 @@ test('MCP initializes five tools, matches CLI pixels, writes analysis/batch and 
   const failed=await client.callTool({name:'inspect_survey',arguments:{job:{schemaVersion:1,input:cli}}});
   assert.equal(failed.isError,true);assert.ok(failed.content[0].text.includes('OUTSIDE_INPUT_ROOT'));
   assert.equal(stderr,'');
+});
+test('trajectory paths retain fragment and coverage gaps, alignment and empty/invalid errors',()=>{
+  const tr={i:0,cls:'bicycle',n:6,t0:0,t1:5,t:[0,1,2,3,4,5],x:[8,16,24,32,40,48],y:[12,12,12,12,12,12],brk:[1]};
+  const p={S:{width:64,height:64,tracks:[tr]},job:{resolvedClasses:['bicycle'],coverage:{recorded:[[0,6]],unusable:[{interval:[3,4],classes:['bicycle'],reason:'unusable'}]}},
+    ok:()=>true,window:[0,6],proj:{gates:[]},alignment:{frame:[64,64],H:[[1,0,1],[0,1,0],[0,0,1]]}};
+  const settings=heatmap.parse({kind:'tracks'}),result=heatGrid(p,settings);
+  assert.deepEqual(result.grid.paths,[{x:[9,17],y:[12,12]},{x:[41,49],y:[12,12]}]);
+  assert.equal(result.contributingTracks,1);assert.equal(result.contributingSamples,4);
+  assert.throws(()=>heatGrid({...p,ok:()=>false},settings),e=>e.code==='NO_MATCHING_DATA');
+  assert.equal(heatGrid({...p,ok:()=>false},{...settings,empty:true}).nonempty,false);
+  for(const option of [{perObservedHour:true},{normalization:'pooled'},{normalization:'fixed',maximum:1}]){
+    assert.equal(heatmap.safeParse({kind:'tracks',...option}).success,false);
+  }
 });
 test('correction isolation, unknown classes, bad settings and cancellation surface explicitly',async t=>{
   const dir=await workspace(t), service=new Service(), input=join(dir,'before.csv');

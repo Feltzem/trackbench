@@ -32,18 +32,26 @@ export async function render(grid,settings,frame,background,signal,alignment){
         const image=new Image(); image.src=background; await image.decode();
         if(alignment)TBHeat.warpBackground(ctx,image,alignment);else ctx.drawImage(image,0,0,...frame);
       }
-      const prepared=TBHeat.prepare(grid.values,grid.gw,grid.gh,settings);
-      TBHeat.draw(ctx,grid,prepared); ctx.restore();
+      let maximum=null;
+      if(settings.kind==='tracks'){
+        ctx.strokeStyle=settings.colour;ctx.globalAlpha=settings.opacity;
+        ctx.lineWidth=settings.lineWidth/scale;ctx.lineJoin='round';ctx.lineCap='round';
+        for(const path of grid.paths){ctx.beginPath();TBHeat.tracePath(ctx,path.x,path.y,null);ctx.stroke();}
+      }else{
+        const prepared=TBHeat.prepare(grid.values,grid.gw,grid.gh,settings);
+        maximum=prepared.maximum;TBHeat.draw(ctx,grid,prepared);
+      }
+      ctx.restore();
       if (settings.emptyLabel||settings.title){
         ctx.fillStyle='rgba(8,12,10,.8)'; ctx.fillRect(8,8,width-16,36);
         ctx.fillStyle='#fff'; ctx.font='16px sans-serif'; ctx.fillText(settings.emptyLabel||settings.title,16,32,width-32);
       }
-      if (settings.legend){ ctx.fillStyle='#fff'; ctx.font='14px sans-serif'; ctx.fillText(`${settings.kind}: maximum ${prepared.maximum.toFixed(3)}`,16,height-16); }
+      if (settings.legend){ ctx.fillStyle='#fff'; ctx.font='14px sans-serif'; ctx.fillText(settings.kind==='tracks'?'Trajectory tracks':`${settings.kind}: maximum ${maximum.toFixed(3)}`,16,height-16); }
       const url=canvas.toDataURL('image/png');
       const image=new Image(); image.src=url; await image.decode();
       if (image.naturalWidth!==width||image.naturalHeight!==height) throw new Error('PNG dimensions differ');
-      return {base64:url.split(',')[1],maximum:prepared.maximum};
-    },{grid:{...grid,values:Array.from(grid.values)},settings,frame,width,height,background,alignment});
+      return {base64:url.split(',')[1],maximum};
+    },{grid:{...grid,...(grid.values?{values:Array.from(grid.values)}:{})},settings,frame,width,height,background,alignment});
     if (signal?.aborted) throw new JobError('CANCELLED','Job cancelled');
     const bytes=Buffer.from(data.base64,'base64');
     if (!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||bytes.readUInt32BE(16)!==width||bytes.readUInt32BE(20)!==height) throw new JobError('PNG_VERIFY','Invalid rendered PNG');

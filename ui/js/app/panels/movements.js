@@ -42,24 +42,24 @@ function pMovements(){
   ${shortReasons.map(x=>`<tr><td class="txt">${x.reason==='duration+distance'?'Both thresholds':x.reason==='duration'?'Duration only':'Distance only'}</td><td>${fmt(x.n)}</td><td>${pct(x.n/Math.max(1,quality.denominator),1)}</td><td><button class="btn small" ${highlightLabelAttr(x.reason.replace('+',' and ')+' short paths')} data-short="${x.reason}" ${x.n?'':'disabled'}>Highlight</button></td></tr>`).join('')}
   </tbody></table></div></div>`;
   if (!gates.length) return h+emptyGates();
-  const M={}; const cellTracks={}; let none=0;
-  for (const [tr,seq] of A.seqs){ if (!A.visibleSet.has(tr)||!seq.length) continue; const o=seq[0].g, d=seq[seq.length-1].g; const k=o+'>'+d; M[k]=(M[k]||0)+1; (cellTracks[k]=cellTracks[k]||new Set()).add(tr); }
-  window.__cellTracks=cellTracks;
-  let mx=1; Object.values(M).forEach(v=>mx=Math.max(mx,v));
+  const od=odMatrix();
+  window.__cellTracks=od.cellTracks;
+  const mx=Math.max(1,od.max);
   const shade=v=> v? `background:${rgba(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#c94a12', 0.08+0.55*v/mx)}`:'';
-  h+=`<div class="sec"><div class="sec-head"><h3>Origin–destination</h3><span class="small muted">first gate → last gate crossed</span></div>
+  h+=`<div class="sec"><div class="sec-head"><h3>Origin–destination</h3>${TBBridge.canPng===false?'<span class="small muted">first gate → last gate crossed</span>':'<button class="btn small" data-export="odpng" title="Download the full origin–destination heatmap as a PNG">Download PNG</button>'}</div>
   <div class="tbl-wrap"><table class="od"><thead><tr><th>From \\ To</th>${gates.map((g,i)=>`<th title="${esc(g.name)}">${i+1}</th>`).join('')}<th>Total</th></tr></thead><tbody>
-  ${gates.map((o,oi)=>{ let rs=0; const cells=gates.map(d=>{ const v=M[o.id+'>'+d.id]||0; rs+=v; return `<td class="cell" ${highlightLabelAttr(o.id===d.id?`only ${o.name}`:`${o.name} → ${d.name}`)} style="${shade(v)}" data-od="${o.id}>${d.id}" title="${esc(o.name)} → ${esc(d.name)}${o.id===d.id?' (only this gate)':''}">${v?fmt(v):'·'}</td>`; }).join(''); return `<tr><td class="txt" style="white-space:normal"><span class="num muted">${oi+1}</span> ${esc(o.name)}</td>${cells}<td><b>${fmt(rs)}</b></td></tr>`; }).join('')}
-  </tbody></table></div><span class="small muted">The diagonal holds objects that crossed only that gate. Click a cell to highlight its tracks.</span></div>`;
+  ${od.rows.map((r,oi)=>{ const o=r.gate; const cells=gates.map((d,di)=>{ const v=r.vals[di]; return `<td class="cell" ${highlightLabelAttr(o.id===d.id?`only ${o.name}`:`${o.name} → ${d.name}`)} style="${shade(v)}" data-od="${o.id}>${d.id}" title="${esc(o.name)} → ${esc(d.name)}${o.id===d.id?' (only this gate)':''}">${v?fmt(v):'·'}</td>`; }).join(''); return `<tr><td class="txt" style="white-space:normal"><span class="num muted">${oi+1}</span> ${esc(o.name)}</td>${cells}<td><b>${fmt(r.total)}</b></td></tr>`; }).join('')}
+  </tbody></table></div><span class="small muted">First gate → last gate crossed. The diagonal holds objects that crossed only that gate. Click a cell to highlight its tracks.</span></div>`;
   const rc=routeCounts(); window.__routes=rc;
-  h+=`<div class="sec"><h3>Routes by direction</h3><div class="tbl-wrap" style="max-height:360px;overflow:auto"><table><thead><tr><th>Sequence of gates</th><th>Objects</th><th>Share</th></tr></thead><tbody>
-  ${rc.list.slice(0,40).map(r=>`<tr class="click" ${highlightLabelAttr(r.label)} data-route="${esc(r.key)}"><td class="txt" style="white-space:normal">${esc(r.label)}</td><td>${fmt(r.n)}</td><td>${pct(r.n/Math.max(1,rc.total),1)}</td></tr>`).join('')}
+  const routeHtml=label=>label.split(' → ').map((step,i)=>`<span class="route-step">${i?'<span class="route-sep">→</span> ':''}${esc(step)}</span>`).join(' ');
+  h+=`<div class="sec"><h3>Routes by direction</h3><div class="tbl-wrap" style="max-height:360px;overflow-y:auto"><table class="routes"><thead><tr><th>Sequence of gates</th><th>Objects</th><th>Share</th></tr></thead><tbody>
+  ${rc.list.slice(0,40).map(r=>`<tr class="click" ${highlightLabelAttr(r.label)} data-route="${esc(r.key)}"><td class="txt">${routeHtml(r.label)}</td><td>${fmt(r.n)}</td><td>${pct(r.n/Math.max(1,rc.total),1)}</td></tr>`).join('')}
   <tr class="click" ${highlightLabelAttr('crossed no gate')} data-do="uncounted"><td class="txt muted">Crossed no gate</td><td>${fmt(A.uncounted.length)}</td><td>—</td></tr></tbody></table></div></div>`;
   const breakdowns=movementBreakdowns(),movementTotal=Math.max(1,rc.total);
   window.__movementBreakdowns=breakdowns;
   h+=`<details class="sec"><summary class="small" style="cursor:pointer">Movement breakdowns by class and time</summary>
-  <h3>Route by class</h3><div class="tbl-wrap" style="max-height:280px;overflow:auto"><table><thead><tr><th>Route</th><th>Mode</th><th>Tracks</th><th>Share of gate-crossing tracks</th></tr></thead><tbody>
-  ${breakdowns.byClass.slice(0,100).map(r=>`<tr class="click" ${highlightLabelAttr(r.label+' · '+st.style.cls[r.cls].label)} data-route-class="${esc(r.key)}"><td class="txt">${esc(r.label)}</td><td>${esc(st.style.cls[r.cls].label)}</td><td>${fmt(r.n)}</td><td>${pct(r.n/movementTotal,1)}</td></tr>`).join('')}
+  <h3>Route by class</h3><div class="tbl-wrap" style="max-height:280px;overflow-y:auto"><table class="routes"><thead><tr><th>Route</th><th>Mode</th><th>Tracks</th><th title="Share of gate-crossing tracks">Share</th></tr></thead><tbody>
+  ${breakdowns.byClass.slice(0,100).map(r=>`<tr class="click" ${highlightLabelAttr(r.label+' · '+st.style.cls[r.cls].label)} data-route-class="${esc(r.key)}"><td class="txt">${routeHtml(r.label)}</td><td>${esc(st.style.cls[r.cls].label)}</td><td>${fmt(r.n)}</td><td>${pct(r.n/movementTotal,1)}</td></tr>`).join('')}
   </tbody></table></div>
   <h3>First-to-last movement by interval (${fmt(st.an.interval/60)} min)</h3><div class="tbl-wrap" style="max-height:280px;overflow:auto"><table><thead><tr><th>Interval</th><th>From</th><th>To</th><th>Tracks</th></tr></thead><tbody>
   ${breakdowns.byInterval.slice(0,200).map(r=>`<tr class="click" ${highlightLabelAttr(`${r.from} → ${r.to} · ${TB.fmtClock(r.start)}`)} data-movement-interval="${esc(r.key)}"><td class="num">${TB.fmtClock(r.start)}</td><td class="txt">${esc(r.from)}</td><td class="txt">${esc(r.to)}</td><td>${fmt(r.n)}</td></tr>`).join('')}

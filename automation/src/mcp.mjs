@@ -27,7 +27,7 @@ export function createServer(service){
     } catch(e){return {isError:true,content:[{type:'text',text:JSON.stringify({code:e.code??'JOB_FAILED',message:e.message})}]};}
   });
   register('inspect_survey','Inspect local DFS CSV metadata and preserved classes without rendering.',{job},(i,s)=>service.inspect(i.job,undefined,s));
-  register('export_heatmap','Write an offline camera heatmap PNG. Requires explicit output; no dialogs.',{job},(i,s)=>service.heatmap(i.job,undefined,s));
+  register('export_heatmap','Write an offline camera PNG: heatmap.kind tracks draws trajectory lines; volume/dwell draw density. heatmap.background accepts a local PNG/JPEG. Requires explicit output; no dialogs.',{job},(i,s)=>service.heatmap(i.job,undefined,s));
   register('analyse_survey','Write coverage-aware analytical and provenance outputs. Aggregate response only.',{job},(i,s)=>{
     if(!i.job.output)throw new JobError('OUTPUT_REQUIRED','MCP analysis requires an output prefix for durable results');
     return service.analyse(i.job,undefined,s);

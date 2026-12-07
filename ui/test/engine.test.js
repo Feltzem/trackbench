@@ -1,6 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const TB = require('../js/engine.js');
+const TBHeat = require('../js/heat.js');
+
+test('shared trajectory tracing preserves cuts, invalid points and final samples during thinning',()=>{
+  const calls=[],ctx={moveTo:(x,y)=>calls.push(['move',x,y]),lineTo:(x,y)=>calls.push(['line',x,y])};
+  TBHeat.tracePath(ctx,[0,0.1,0.2,5,NaN,8,8.1],[0,0,0,0,0,0,0],new Set([2]),0,6,1);
+  assert.deepEqual(calls,[['move',0,0],['line',0.2,0],['move',5,0],['move',8,0],['line',8.1,0]]);
+});
 
 function track(i, points, times, cls='car'){
   const x=points.map(p=>p[0]),y=points.map(p=>p[1]);

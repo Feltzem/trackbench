@@ -1,3 +1,20 @@
+## What's new in 0.4.1
+
+- **Trajectory PNGs through CLI and MCP.** Use `heatmap.kind: "tracks"` to draw individual trajectories over an optional local PNG/JPEG background, with configurable colour, line width and opacity. Class/time filters, fragment gaps and coverage gaps are preserved.
+- **Origin-destination heatmap export.** Download the full matrix as a PNG from the Movements tab or Export menu, including gate labels, row/column totals, colour scale and survey details. The table, image and workbook share the same matrix.
+- **Movement table layout.** Long route names wrap within the panel instead of forcing the tables wider.
+- **Shared trajectory rendering.** Desktop and headless exports use the same path tracing, with regression checks for fragment cuts, invalid points and final samples.
+
+Download the desktop installer for your platform, the Power BI visual, or
+`TrackBench-Automation-v0.4.1.zip`. Automation requires Node 22.12+; extract the
+whole archive and follow the installation commands below. See
+[the v0.4.1 automation guide](https://github.com/Feltzem/trackbench/blob/v0.4.1/automation/README.md)
+for trajectory export settings and approved-root MCP registration.
+Restart/reconnect existing MCP servers after updating to refresh the tool schema.
+
+The Power BI package version advances to `1.0.0.5`; its downloadable release
+asset is labeled v0.4.1.
+
 ## What's new in 0.4.0
 
 - **Headless CLI and MCP.** Offline CSV heatmaps, structured JSON/CSV/XLSX reports and five local Copilot tools, without opening the desktop app.

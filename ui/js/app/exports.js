@@ -14,6 +14,7 @@ async function doExport(kind){
   if (kind==='csv'){ return saveFile(baseName()+'_gate_crossings.csv', crossingsCsv()); }
   if (kind==='pbi'){ return saveFile(baseName()+'_track_points.csv', pbiPointsCsv()); }
   if (kind==='png'){ return snapshotPng(); }
+  if (kind==='odpng'){ return odHeatmapPng(); }
   if (kind==='xlsx'){ try{ const out=XLSXW.write(buildWorkbook()); await saveFile(baseName()+'_survey.xlsx', new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); } catch(e){ toast(e.message||String(e), 6000); } }
   if (kind==='gpkg'||kind==='geojson'){
     if (!st.S.camera){ toast('GIS export needs a calibrated camera. Add four or more control points on the Calibrate tab.', 6000); return; }
@@ -94,8 +95,8 @@ function buildWorkbook(){
   for (const g of st.proj.gates){ const q=A.gate[g.id]; const rb=st.robust[g.id]||TB.gateRobustness(S,g,okTrackWin); gs.push([g.name, dirName(g,1), dirName(g,2), q.a, q.b, q.n, ...cls.map(c=>q.byCls[c]?q.byCls[c].a+q.byCls[c].b:0), q.ph?TB.fmtClock(q.ph.start):'', q.ph?q.ph.vol:'', q.ph&&isFinite(q.ph.phf)?+q.ph.phf.toFixed(3):'', q.sp.length?+q.sp[0].toFixed(d+1):'', q.sp.length?+TB.mean(q.sp).toFixed(d+1):'', q.sp.length?+TB.quantile(q.sp,.85).toFixed(d+1):'', q.sp.length?+q.sp[q.sp.length-1].toFixed(d+1):'', `${rb.lo}–${rb.hi}`]); }
   add('Gate statistics', gs, [26,16,16,10,10,8,...cls.map(()=>11),14,14,8,12,12,12,12,18]);
   // OD
-  const gates=st.proj.gates; const M={}; for (const [tr,seq] of A.seqs){ if (!A.visibleSet.has(tr)||!seq.length) continue; const k=seq[0].g+'>'+seq[seq.length-1].g; M[k]=(M[k]||0)+1; }
-  add('OD matrix', [['From \\ To',...gates.map(g=>g.name),'Total'], ...gates.map(o=>{ const r=gates.map(dd=>M[o.id+'>'+dd.id]||0); return [o.name, ...r, r.reduce((a,b)=>a+b,0)]; }), [], ['Rows are the first gate crossed, columns the last. Diagonal cells hold objects that crossed only that gate.']], [26,...gates.map(()=>18),10]);
+  const od=odMatrix(), gates=od.gates;
+  add('OD matrix', [['From \\ To',...gates.map(g=>g.name),'Total'], ...od.rows.map(r=>[r.gate.name, ...r.vals, r.total]), [], ['Rows are the first gate crossed, columns the last. Diagonal cells hold objects that crossed only that gate.']], [26,...gates.map(()=>18),10]);
   const rc=routeCounts(); add('Routes', [['Sequence','Objects','Share'], ...rc.list.map(r=>[r.label, r.n, +(r.n/Math.max(1,rc.total)).toFixed(4)]), ['Crossed no gate', A.uncounted.length, '']], [70,10,10]);
   const breakdowns=movementBreakdowns();
   add('Movement by class', [['Observed route','Mode','Tracks','Share of gate-crossing tracks'], ...breakdowns.byClass.map(r=>[r.label,st.style.cls[r.cls].label,r.n,+(r.n/Math.max(1,rc.total)).toFixed(4)])], [70,18,12,28]);
@@ -151,6 +152,298 @@ function snapshotPng(){
   items.forEach(([t,col],i)=>{ g.fillStyle=col; g.fillRect(lx+20,ly+24+i*lh-6,26,6); g.fillStyle='#fff'; g.font='600 21px "Barlow", sans-serif'; g.fillText(t,lx+58,ly+24+i*lh+2); });
   g.font='500 16px "Barlow", sans-serif'; g.fillStyle='rgba(255,255,255,.6)'; g.textAlign='right'; g.fillText('TrackBench · from DataFromSky trajectory export', W-24, H-20);
   c.toBlob(b=>saveFile(baseName()+'_snapshot.png', b), 'image/png');
+}
+function odHeatmapPng(){
+  if (!st.S || !A) return;
+  const od=odMatrix();
+  if (!od.gates.length){ toast('Draw at least one gate before downloading the origin–destination heatmap.', 5000); return; }
+  const c=renderOdHeatmapCanvas(od);
+  c.toBlob(b=>{
+    if (!b){ toast('Could not render the origin–destination heatmap PNG.', 5000); return; }
+    saveFile(baseName()+'_od_heatmap.png', b);
+  }, 'image/png');
+}
+function renderOdHeatmapCanvas(od){
+  const S=st.S, sc=TB.clockSec(st.survey.start);
+  const cs=getComputedStyle(document.documentElement);
+  const tok=(k,fb)=>(cs.getPropertyValue(k)||'').trim()||fb;
+  const col={
+    surface:tok('--surface','#f7f9f8'), surface2:tok('--surface-2','#eef2f0'),
+    ink:tok('--ink','#16201c'), ink2:tok('--ink-2','#47534e'), muted:tok('--muted','#76827d'),
+    line:tok('--line','#d3dbd7'), line2:tok('--line-2','#c1cbc6'), accent:tok('--accent','#c94a12')
+  };
+  const fDisplay=tok('--f-display','"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif');
+  const fBody=tok('--f-body','"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif');
+  const fMono=tok('--f-mono','"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace');
+  const tint=(c,a)=>{
+    if (c.startsWith('#')) return rgba(c,a);
+    const m=c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    return m ? `rgba(${m[1]},${m[2]},${m[3]},${a})` : rgba('#c94a12',a);
+  };
+  const rrect=(g,x,y,w,h,r)=>{
+    g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r);
+    g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath();
+  };
+  const trunc=(g,txt,maxW)=>{
+    if (g.measureText(txt).width<=maxW) return txt;
+    let lo=0, hi=txt.length;
+    while (lo<hi){ const mid=(lo+hi+1)>>1; if (g.measureText(txt.slice(0,mid)+'…').width<=maxW) lo=mid; else hi=mid-1; }
+    return txt.slice(0,lo)+'…';
+  };
+  const wrapParts=(g,items,sep,maxW)=>{
+    const lines=[]; let cur='';
+    for (const part of items){
+      const next=cur?cur+sep+part:part;
+      if (!cur || g.measureText(next).width<=maxW) cur=next;
+      else { lines.push(cur); cur=part; }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+
+  // Metadata
+  const title=st.survey.name||S.fileName;
+  const sdays=surveyDays(), active=activeDays();
+  const when=sdays.length>1
+    ? (active.length===sdays.length
+        ? `${sdays.length} days · ${sdays[0].label} – ${sdays[sdays.length-1].label}${st.survey.date?' '+st.survey.date.slice(0,4):''}`
+        : `${active.length} of ${sdays.length} days · ${TB.fmtClock(sc+st.win[0])}–${TB.fmtClock(sc+st.win[1])}`)
+    : `${fmtDate(st.survey.date)} · ${TB.fmtClock(sc+st.win[0])}–${TB.fmtClock(sc+st.win[1])}`;
+  const shownCls=S.classes.filter(k=>st.style.cls[k]&&st.style.cls[k].show);
+  const modeNote=shownCls.length<S.classes.length
+    ? (shownCls.length ? shownCls.map(k=>st.style.cls[k].label).join(', ') : 'No modes shown')
+    : 'All modes';
+  const subParts=[when, modeNote];
+  if (A.selection) subParts.push(`Selection: ${A.selection.name}`);
+  subParts.push(`${fmt(od.grandTotal)} gate-crossing ${od.grandTotal===1?'track':'tracks'}`);
+
+  // Measure layout
+  const probe=document.createElement('canvas').getContext('2d');
+  const gates=od.gates, n=gates.length;
+  const idxFont=`500 12px ${fMono}`, rowFont=`500 13.5px ${fBody}`, colFont=`500 12.5px ${fBody}`;
+  const numFont=`500 13px ${fMono}`, totFont=`600 13px ${fMono}`, grandFont=`700 13.5px ${fMono}`;
+  const headFont=`600 11.5px ${fDisplay}`, kickerFont=`600 12px ${fDisplay}`, titleFont=`700 22px ${fDisplay}`, subFont=`400 13px ${fBody}`, noteFont=`400 12px ${fBody}`, legFont=`500 11.5px ${fMono}`;
+
+  probe.font=idxFont;
+  const idxW=Math.ceil(probe.measureText(String(n)).width);
+  const maxNameW=280;
+  probe.font=rowFont;
+  const rowNames=gates.map((g,i)=>trunc(probe, g.name||`Gate ${i+1}`, maxNameW));
+  const maxRowNameW=Math.max(80, ...rowNames.map(t=>probe.measureText(t).width));
+  let rowLabelW=Math.max(156, Math.ceil(14+idxW+8+maxRowNameW+16));
+
+  probe.font=numFont;
+  let maxCellW=probe.measureText('·').width;
+  for (const r of od.rows) for (const v of r.vals) if (v) maxCellW=Math.max(maxCellW, probe.measureText(fmt(v)).width);
+  probe.font=totFont;
+  for (const v of od.colTotals) maxCellW=Math.max(maxCellW, probe.measureText(fmt(v)).width);
+  let cellW=Math.max(68, Math.ceil(maxCellW+26));
+
+  let maxTotW=probe.measureText('TOTAL').width;
+  for (const r of od.rows) maxTotW=Math.max(maxTotW, probe.measureText(fmt(r.total)).width);
+  probe.font=grandFont;
+  maxTotW=Math.max(maxTotW, probe.measureText(fmt(od.grandTotal)).width);
+  let totalColW=Math.max(76, Math.ceil(maxTotW+28));
+
+  const colLabels=gates.map((g,i)=>{
+    const num=String(i+1);
+    probe.font=idxFont; const nw=probe.measureText(num).width;
+    probe.font=colFont; const name=trunc(probe, g.name||`Gate ${i+1}`, 220); const tw=probe.measureText(name).width;
+    return {num, nw, name, tw, total:nw+6+tw};
+  });
+  const maxColLabelW=Math.max(...colLabels.map(x=>x.total));
+  let angled=false, headerH=40;
+  if (maxColLabelW+20<=Math.max(cellW,112)){
+    cellW=Math.max(cellW, Math.ceil(maxColLabelW+20));
+  } else {
+    angled=true;
+    const ang=Math.PI/4;
+    headerH=Math.max(54, Math.ceil(maxColLabelW*Math.sin(ang)+28));
+    let tableW0=rowLabelW+n*cellW+totalColW;
+    const maxRight=Math.max(...colLabels.map((lbl,i)=>rowLabelW+(i+0.5)*cellW+lbl.total*Math.cos(ang)+14));
+    if (maxRight>tableW0) totalColW+=Math.ceil(maxRight-tableW0);
+  }
+
+  const rowH=38, totalRowH=40;
+  let tableW=rowLabelW+n*cellW+totalColW;
+  const contentW=Math.max(tableW, 520);
+  if (tableW<contentW){
+    const extra=contentW-tableW;
+    const addRow=Math.round(extra*0.45);
+    rowLabelW+=addRow;
+    const perCell=Math.floor((extra-addRow)/n);
+    cellW+=perCell;
+    totalColW+=extra-addRow-perCell*n;
+    tableW=rowLabelW+n*cellW+totalColW;
+  }
+  const tableH=headerH+n*rowH+totalRowH;
+
+  probe.font=subFont;
+  const subLines=wrapParts(probe, subParts, ' · ', contentW);
+
+  const noteText='The diagonal holds objects that crossed only that gate.';
+  probe.font=noteFont; const noteW=probe.measureText(noteText).width;
+  const barW=112, barH=10;
+  probe.font=legFont;
+  const maxLbl=fmt(od.max), lowW=probe.measureText('0').width, highW=probe.measureText(maxLbl).width;
+  const legendW=od.max>0 ? lowW+8+barW+8+highW : 0;
+  const legendInline=od.max>0 && (noteW+24+legendW<=contentW);
+
+  const padX=28, padY=26;
+  const kickerH=18, titleH=28, subLineH=18;
+  const headH=kickerH+titleH+subLines.length*subLineH+16;
+  const footH=14+(legendInline||!od.max ? 20 : 42)+18;
+  const W=padX*2+contentW, H=padY*2+headH+tableH+footH;
+
+  let dpr=2;
+  if (Math.max(W,H)*dpr>12000) dpr=Math.min(dpr, 12000/Math.max(W,H));
+  if (W*H*dpr*dpr>36000000) dpr=Math.min(dpr, Math.sqrt(36000000/(W*H)));
+  dpr=Math.max(1, dpr);
+
+  const c=document.createElement('canvas');
+  c.width=Math.round(W*dpr); c.height=Math.round(H*dpr);
+  const g=c.getContext('2d');
+  g.scale(dpr, dpr);
+
+  // Card background
+  g.fillStyle=col.surface; g.fillRect(0,0,W,H);
+
+  // Header
+  let y=padY;
+  g.textBaseline='alphabetic';
+  g.font=kickerFont; g.fillStyle=col.accent; g.textAlign='left';
+  g.fillText('ORIGIN–DESTINATION', padX, y+12);
+  const kickW=g.measureText('ORIGIN–DESTINATION').width;
+  g.font=noteFont; g.fillStyle=col.muted;
+  g.fillText('first gate → last gate crossed', padX+kickW+10, y+12);
+  y+=kickerH;
+
+  g.font=titleFont; g.fillStyle=col.ink; g.textAlign='left';
+  g.fillText(trunc(g, title, contentW), padX, y+22);
+  y+=titleH;
+
+  g.font=subFont; g.fillStyle=col.ink2;
+  for (const line of subLines){ g.fillText(line, padX, y+14); y+=subLineH; }
+  y+=16;
+
+  // Table
+  const tx=padX, ty=y, rad=7;
+  g.save();
+  rrect(g, tx, ty, tableW, tableH, rad);
+  g.clip();
+
+  // Table surface & header band
+  g.fillStyle=col.surface; g.fillRect(tx, ty, tableW, tableH);
+  g.fillStyle=col.surface2; g.fillRect(tx, ty, tableW, headerH);
+
+  // Header labels
+  g.font=headFont; g.fillStyle=col.muted; g.textBaseline='alphabetic';
+  g.textAlign='left'; g.fillText('FROM \\ TO', tx+14, ty+headerH-12);
+  g.textAlign='right'; g.fillText('TOTAL', tx+tableW-14, ty+headerH-12);
+
+  // Gate column headers
+  for (let i=0;i<n;i++){
+    const lbl=colLabels[i], cx=tx+rowLabelW+(i+0.5)*cellW;
+    if (!angled){
+      const sx=cx-lbl.total/2, cy=ty+headerH/2;
+      g.textBaseline='middle'; g.textAlign='left';
+      g.font=idxFont; g.fillStyle=col.muted; g.fillText(lbl.num, sx, cy);
+      g.font=colFont; g.fillStyle=col.ink2; g.fillText(lbl.name, sx+lbl.nw+6, cy);
+    } else {
+      g.save();
+      g.translate(cx, ty+headerH-12);
+      g.rotate(-Math.PI/4);
+      g.textBaseline='middle'; g.textAlign='left';
+      g.font=idxFont; g.fillStyle=col.muted; g.fillText(lbl.num, 0, 0);
+      g.font=colFont; g.fillStyle=col.ink2; g.fillText(lbl.name, lbl.nw+6, 0);
+      g.restore();
+    }
+  }
+
+  // Header bottom border
+  g.strokeStyle=col.line; g.lineWidth=1;
+  g.beginPath(); g.moveTo(tx, ty+headerH+0.5); g.lineTo(tx+tableW, ty+headerH+0.5); g.stroke();
+
+  // Data rows
+  const mx=Math.max(1, od.max);
+  for (let oi=0;oi<n;oi++){
+    const r=od.rows[oi], ry=ty+headerH+oi*rowH, cy=ry+rowH/2;
+    // Row label
+    g.textBaseline='middle';
+    g.font=idxFont; g.fillStyle=col.muted; g.textAlign='right';
+    g.fillText(String(oi+1), tx+14+idxW, cy);
+    g.font=rowFont; g.fillStyle=col.ink; g.textAlign='left';
+    g.fillText(rowNames[oi], tx+14+idxW+8, cy);
+
+    // Heatmap cells
+    for (let di=0;di<n;di++){
+      const v=r.vals[di], x=tx+rowLabelW+di*cellW;
+      if (v){
+        g.fillStyle=tint(col.accent, 0.08+0.55*v/mx);
+        g.fillRect(x, ry, cellW, rowH);
+        g.font=numFont; g.fillStyle=col.ink; g.textAlign='center';
+        g.fillText(fmt(v), x+cellW/2, cy);
+      } else {
+        g.font=numFont; g.fillStyle=col.muted; g.textAlign='center';
+        g.fillText('·', x+cellW/2, cy);
+      }
+    }
+
+    // Row total
+    g.font=totFont; g.fillStyle=col.ink; g.textAlign='right';
+    g.fillText(fmt(r.total), tx+tableW-14, cy);
+
+    // Row divider
+    g.strokeStyle=(oi===n-1)?col.line2:col.line; g.lineWidth=1;
+    g.beginPath(); g.moveTo(tx, ry+rowH+0.5); g.lineTo(tx+tableW, ry+rowH+0.5); g.stroke();
+  }
+
+  // Column totals row
+  const totY=ty+headerH+n*rowH, totCy=totY+totalRowH/2;
+  g.fillStyle=col.surface2; g.fillRect(tx, totY, tableW, totalRowH);
+  g.textBaseline='middle';
+  g.font=`600 13px ${fBody}`; g.fillStyle=col.ink; g.textAlign='left';
+  g.fillText('Total', tx+14, totCy);
+  g.font=totFont; g.fillStyle=col.ink; g.textAlign='center';
+  for (let di=0;di<n;di++) g.fillText(fmt(od.colTotals[di]), tx+rowLabelW+(di+0.5)*cellW, totCy);
+  g.font=grandFont; g.fillStyle=col.ink; g.textAlign='right';
+  g.fillText(fmt(od.grandTotal), tx+tableW-14, totCy);
+
+  // Subtle vertical separators around heatmap block
+  g.strokeStyle=col.line; g.lineWidth=1;
+  g.beginPath(); g.moveTo(tx+rowLabelW+0.5, ty+headerH); g.lineTo(tx+rowLabelW+0.5, ty+tableH); g.stroke();
+  g.strokeStyle=col.line2;
+  g.beginPath(); g.moveTo(tx+rowLabelW+n*cellW+0.5, ty+(angled?headerH:0)); g.lineTo(tx+rowLabelW+n*cellW+0.5, ty+tableH); g.stroke();
+
+  g.restore();
+
+  // Outer table border
+  rrect(g, tx+0.5, ty+0.5, tableW-1, tableH-1, rad);
+  g.strokeStyle=col.line; g.lineWidth=1; g.stroke();
+
+  // Footer: footnote + colour scale legend + TrackBench credit
+  let fy=ty+tableH+14;
+  g.font=noteFont; g.fillStyle=col.muted; g.textAlign='left'; g.textBaseline='middle';
+  g.fillText(noteText, padX, fy+8);
+
+  if (od.max>0){
+    const ly=legendInline ? fy+8 : fy+28;
+    const lx=legendInline ? padX+contentW-legendW : padX;
+    g.font=legFont; g.fillStyle=col.ink2; g.textAlign='left'; g.textBaseline='middle';
+    g.fillText('0', lx, ly);
+    const bx=lx+lowW+8, by=ly-barH/2;
+    g.fillStyle=col.surface; g.fillRect(bx, by, barW, barH);
+    const grad=g.createLinearGradient(bx, 0, bx+barW, 0);
+    grad.addColorStop(0, tint(col.accent, 0.08));
+    grad.addColorStop(1, tint(col.accent, 0.63));
+    g.fillStyle=grad; g.fillRect(bx, by, barW, barH);
+    g.strokeStyle=col.line; g.lineWidth=1; g.strokeRect(bx+0.5, by+0.5, barW-1, barH-1);
+    g.fillStyle=col.ink2; g.fillText(maxLbl, bx+barW+8, ly);
+  }
+
+  g.font=`500 11px ${fBody}`; g.fillStyle=col.muted; g.textAlign='right'; g.textBaseline='alphabetic';
+  g.fillText('TrackBench', padX+contentW, H-padY+6);
+  return c;
 }
 
 /* ---------- GIS layers ---------- */

@@ -31,15 +31,17 @@ export const crossing = z.object({
   stoppedBelow:z.object({value:finite.nonnegative(),unit:z.string().min(1)}).strict()
 }).strict();
 export const heatmap = z.object({
-  kind:z.enum(['volume','dwell']).default('volume'),smoothing:z.number().int().min(0).max(6).default(2),
+  kind:z.enum(['volume','dwell','tracks']).default('volume'),smoothing:z.number().int().min(0).max(6).default(2),
   intensity:finite.min(0.1).max(3).default(1),colour:z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#ffb347'),
   cell:z.number().int().min(1).max(256).default(8),
   width:z.number().int().min(1).max(8192).optional(),height:z.number().int().min(1).max(8192).optional(),
   normalization:z.enum(['percentile','fixed','pooled']).default('percentile'),maximum:finite.positive().optional(),
   perObservedHour:z.boolean().default(false),background:path.optional(),
   gate:id.optional(),
+  lineWidth:finite.positive().max(20).default(1.5),opacity:finite.min(0).max(1).default(0.65),
   title:z.string().max(300).optional(),legend:z.boolean().default(false),empty:z.boolean().default(false)
 }).strict().superRefine((v,ctx)=>{
+  if(v.kind==='tracks'&&(v.perObservedHour||v.normalization!=='percentile'||v.maximum!=null))ctx.addIssue({code:'custom',message:'Tracks do not support rate or density normalization'});
   if (v.normalization==='fixed'&&v.maximum==null) ctx.addIssue({code:'custom',message:'Fixed normalization requires maximum'});
   if (v.normalization!=='fixed'&&v.maximum!=null) ctx.addIssue({code:'custom',message:'maximum requires fixed normalization'});
 });

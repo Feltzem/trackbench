@@ -17,7 +17,7 @@ applyTheme();
 new ResizeObserver(()=>resize()).observe(cwrap);
 new ResizeObserver(()=>tlResize()).observe(tl);
 if (TBBridge.canOpenCsv===false) document.querySelectorAll('[data-open="csv"],[data-open="sample"]').forEach(e=>e.hidden=true);
-if (TBBridge.canPng===false) document.querySelectorAll('[data-export="png"]').forEach(e=>e.hidden=true);
+if (TBBridge.canPng===false) document.querySelectorAll('[data-export="png"],[data-export="odpng"]').forEach(e=>e.hidden=true);
 if (!TBBridge.canGpkg) document.querySelectorAll('[data-export="gpkg"]').forEach(e=>e.hidden=true);
 renderWelcome(); renderPanel();
 setHint();

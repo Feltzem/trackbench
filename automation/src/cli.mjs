@@ -17,6 +17,7 @@ const help=`trackbench-headless inspect|heatmap|analyse [--job job.json | --inpu
 trackbench-headless batch|compare --recipe recipe.json
 trackbench-headless mcp --input-root <directory> [--input-root <directory>] --output-root <directory>
 Heatmap: --date YYYY-MM-DD --classes motor_vehicles --output image.png
+         [--kind tracks|volume|dwell --colour "#5bbb3d" --background frame.png]
          [--from HH:MM:SS --to HH:MM:SS --smoothing 2 --intensity 1 --width 1920 --height 1080]
 Use versioned job/recipe JSON for coverage, crossings, calibration and complex settings.
 All results are JSON. Exit codes: 0 success, 1 job/partial failure, 2 validation/usage.

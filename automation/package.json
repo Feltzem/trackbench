@@ -1,10 +1,14 @@
 {
   "name": "trackbench-headless",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12" },
-  "bin": { "trackbench-headless": "./src/cli.mjs" },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "trackbench-headless": "./src/cli.mjs"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "install-browser": "playwright install chromium",
@@ -17,5 +21,9 @@
     "playwright": "1.58.2",
     "zod": "3.25.76"
   },
-  "devDependencies": { "@github/copilot-sdk": "1.0.34", "fflate": "0.8.2", "pngjs": "7.0.0" }
+  "devDependencies": {
+    "@github/copilot-sdk": "1.0.34",
+    "fflate": "0.8.2",
+    "pngjs": "7.0.0"
+  }
 }

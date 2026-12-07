@@ -30,6 +30,17 @@ const TBHeat = (() => {
     g.putImageData(image,0,0); ctx.imageSmoothingEnabled=true;
     ctx.drawImage(canvas,grid.x0||0,grid.y0||0,grid.gw*grid.cell,grid.gh*grid.cell);
   }
+  function tracePath(ctx,X,Y,brk,j0=0,j1=X.length-1,minD=0){
+    let pen=false,lx=0,ly=0;
+    for(let j=j0;j<=j1;j++){
+      const x=X[j],y=Y[j];
+      if(!(Number.isFinite(x)&&Number.isFinite(y))){pen=false;continue;}
+      const cut=brk&&brk.has(j);
+      if(pen&&!cut&&j<j1&&Math.abs(x-lx)+Math.abs(y-ly)<minD)continue;
+      if(pen)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+      lx=x;ly=y;pen=!cut;
+    }
+  }
   function warpBackground(ctx,image,alignment){
     const H=alignment.H,[width,height]=alignment.sourceFrame;
     if(Math.abs(H[2][0])+Math.abs(H[2][1])<1e-12){
@@ -61,6 +72,6 @@ const TBHeat = (() => {
     }
     ctx.putImageData(result,0,0);
   }
-  return {blur,prepare,draw,warpBackground};
+  return {blur,prepare,draw,tracePath,warpBackground};
 })();
 if (typeof module!=='undefined') module.exports=TBHeat;

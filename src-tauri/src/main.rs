@@ -226,6 +226,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&item("export_csv", "Export Gate Crossings…", None)?)
         .item(&item("export_pbi", "Export Track Points for Power BI…", None)?)
         .item(&item("export_png", "Export Snapshot…", None)?)
+        .item(&item("export_od_png", "Export Origin–Destination Heatmap…", None)?)
         .item(&item("export_gpkg", "Export GIS GeoPackage…", None)?)
         .item(&item("export_geojson", "Export GIS GeoJSON…", None)?)
         .separator()

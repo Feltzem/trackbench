@@ -12,8 +12,14 @@ Get the latest build from [Releases](https://github.com/Feltzem/trackbench/relea
 | `TrackBench_<ver>_x64-setup.exe` | Windows installer |
 | `TrackBench_<ver>_x64_en-US.msi` | Windows installer for managed deployment |
 | `TrackBench-PowerBI-v<ver>.pbiviz` | Power BI custom visual |
+| `TrackBench-Automation-v<ver>.zip` | Node CLI and local MCP server |
 
-To publish a release, bump `version` in `src-tauri/tauri.conf.json` (and `Cargo.toml`, `powerbi/pbiviz.json`) and push to `main`. When that version has no tag yet, CI creates release `v<version>` and attaches all four files.
+To publish a release, synchronize `version` in `src-tauri/tauri.conf.json`,
+workspace `Cargo.toml`/`Cargo.lock` and
+`automation/package.json`/`automation/package-lock.json`. Increment both
+four-part versions in `powerbi/pbiviz.json`, update `.github/release-notes.md`
+and push to `main`. When the app version has no tag yet, CI tests and builds
+all packages, then creates release `v<version>` with all five files attached.
 
 ## Quick start
 
@@ -77,6 +83,54 @@ server with dedicated input/output roots. v0.4 also supports reviewed
 changed-camera geometry mappings, class/gate-aware coverage and interruptible
 CPU analysis. Raw `.tlgx` decoding/import is explicitly out of scope; export CSV
 from DFS Viewer first.
+
+### MCP: export green cyclist tracks over a video background
+
+The MCP tools are `inspect_survey`, `export_heatmap`, `analyse_survey`,
+`run_monitoring_recipe` and `compare_surveys`. Register the local server as
+described in [MCP registration](automation/README.md#mcp-registration), with
+approved input roots covering both the CSV and background image, and an approved
+output root covering the destination. Restart/reconnect the MCP server after
+updating the automation code so the host refreshes its tool schema.
+
+Call `export_heatmap` with this argument shape (replace the example paths):
+
+```json
+{
+  "job": {
+    "schemaVersion": 1,
+    "input": "C:\\surveys\\seddon_tainui_2026-06-11_070000_trajectories.csv",
+    "classes": ["bicycle"],
+    "heatmap": {
+      "kind": "tracks",
+      "background": "C:\\surveys\\backgrounds\\seddon_tainui_2026-06-11_070000_background.png",
+      "colour": "#5bbb3d",
+      "lineWidth": 1.5,
+      "opacity": 0.65,
+      "width": 1920,
+      "height": 1080
+    },
+    "output": "C:\\surveys\\exports\\seddon_tainui_2026-06-11_070000_cyclist_tracks.png"
+  }
+}
+```
+
+`kind: "tracks"` draws trajectory lines like the desktop **Tracks** layer,
+without volume/dwell heat, gates or application UI. `kind: "volume"` (the
+default) and `"dwell"` instead draw density heatmaps. A background is optional,
+but must be a local PNG/JPEG still from the same camera view. No video decoding
+is required. Fragment gaps are not bridged. Colour, line width and opacity
+control the track appearance; heat smoothing/intensity do not affect lines.
+Recording coverage is not required for raw tracks. Use `survey.date/start`
+with `date/from/to` if selecting a calendar window; do not infer recording
+coverage from trajectory extent.
+
+Give a full output filename, not just a directory. Existing outputs are
+protected unless the job explicitly sets `"overwrite": true`; use a different
+filename to retain an earlier heatmap. `OUTSIDE_INPUT_ROOT` or
+`OUTSIDE_OUTPUT_ROOT` requires updating the host-approved roots, not bypassing
+them. The MCP reply reports the saved path, dimensions, contributing tracks
+and background hash; it does not return the PNG bytes.
 
 ## Layout
 

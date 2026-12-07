@@ -214,7 +214,7 @@
       <p>An incomplete track is not always an error. A cropped time window or view can cut off the start or end of a track. Treat these categories as review flags, not corrected counts.</p>
 
       <h3>Origin–destination and routes</h3>
-      <p>The origin–destination table compares the first gate a track crosses with the last. Diagonal cells hold objects that crossed only one gate. Click a cell to highlight its tracks. The routes table lists each full sequence of gates with its share. Click a route to highlight it.</p>
+      <p>The origin–destination table compares the first gate a track crosses with the last. Diagonal cells hold objects that crossed only one gate. Click a cell to highlight its tracks, or use <b>Download PNG</b> to save the full heatmap as an image. The routes table lists each full sequence of gates with its share. Click a route to highlight it.</p>
 
       <h3>Candidate track fragments</h3>
       <p>A fragment candidate is a pair of nearby tracks of the same mode that may be one object split in two, often by occlusion. The score ranks candidates by endpoint distance, time gap and heading. It is a ranking, not a probability. Check the pair on the Tracks tab before you merge it.</p>
@@ -370,6 +370,7 @@
           <tr><td>Survey workbook (.xlsx)</td><td>Overview, counts by interval, gate statistics, origin–destination matrix, routes, movements, track QA, fragment candidates, regions, interactions, tracks and corrections. Review columns are included.</td></tr>
           <tr><td>Gate crossing events (.csv)</td><td>One row per crossing, with track, mode, gate, direction, clock and video time, speed and image position. Once calibrated, it adds easting, northing, longitude and latitude.</td></tr>
           <tr><td>Snapshot (.png)</td><td>The full frame with tracks, gates, a legend and survey details.</td></tr>
+          <tr><td>Origin–destination heatmap (.png)</td><td>The full origin–destination matrix with row and column totals, colour scale and survey details.</td></tr>
           <tr><td>Project file (.json)</td><td>The same content as Save Project.</td></tr>
           <tr><td>GIS: GeoPackage (.gpkg)</td><td>Tracks, gate crossings, interactions, gates, regions and control points in the project's coordinate system, plus track points when enabled. Desktop app only. Needs a calibrated camera.</td></tr>
           <tr><td>GIS: GeoJSON (.geojson)</td><td>The same layers in WGS84 longitude and latitude. Needs a calibrated camera and NZTM2000.</td></tr>

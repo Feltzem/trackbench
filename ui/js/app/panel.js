@@ -90,6 +90,25 @@ function foldNote(){ return foldDays() ? ` · sum of ${activeDays().length} days
 function peakWhen(ph){ const d=surveyDays(); if (d.length<2) return TB.fmtClock(ph.start); const day=d.find(x=>x.d===Math.floor(ph.start/86400)); return `${day?day.label+' ':''}${TB.fmtClock(ph.start)}`; }
 function legendRow(series){ return `<div class="legend-row">${series.map(s=>`<span><i style="background:${s.colour}"></i>${esc(s.label)}</span>`).join('')}</div>`; }
 
+function odMatrix(){
+  const gates=st.proj.gates, M={}, cellTracks={};
+  for (const [tr,seq] of A.seqs){
+    if (!A.visibleSet.has(tr)||!seq.length) continue;
+    const k=seq[0].g+'>'+seq[seq.length-1].g;
+    M[k]=(M[k]||0)+1;
+    (cellTracks[k]=cellTracks[k]||new Set()).add(tr);
+  }
+  const rows=gates.map(o=>{
+    const vals=gates.map(d=>M[o.id+'>'+d.id]||0);
+    return {gate:o, vals, total:vals.reduce((a,b)=>a+b,0)};
+  });
+  const colTotals=gates.map((d,di)=>rows.reduce((a,r)=>a+r.vals[di],0));
+  const grandTotal=colTotals.reduce((a,b)=>a+b,0);
+  let max=0;
+  for (const r of rows) for (const v of r.vals) if (v>max) max=v;
+  return {gates, M, cellTracks, rows, colTotals, grandTotal, max};
+}
+
 function routeCounts(){
   const map=new Map(); let total=0;
   for (const [tr,seq] of A.seqs){ if (!A.visibleSet.has(tr)) continue; total++; const key=seq.map(e=>e.g+':'+e.dir).join('>'); if (!map.has(key)) map.set(key,{key, seq, n:0, tracks:new Set()}); const r=map.get(key); r.n++; r.tracks.add(tr); }

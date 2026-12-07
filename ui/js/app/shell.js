@@ -220,7 +220,7 @@ if (TBBridge.native){
 let lastOpen={p:'',t:0};
 TBBridge.on('open-file', path=>{ if (path===lastOpen.p && Date.now()-lastOpen.t<3000) return; lastOpen={p:path,t:Date.now()}; openPathAny(path); });
 TBBridge.on('menu', id=>{
-  const need = ['save_proj','export_xlsx','export_csv','export_pbi','add_day','export_png','export_gpkg','export_geojson','open_img','open_proj','open_ortho','fit','play','delete','view_toggle'].includes(id);
+  const need = ['save_proj','export_xlsx','export_csv','export_pbi','add_day','export_png','export_od_png','export_gpkg','export_geojson','open_img','open_proj','open_ortho','fit','play','delete','view_toggle'].includes(id);
   if (need && !st.S){ toast('Open a trajectory CSV first'); return; }
   switch(id){
     case 'open_csv': return openWhat('csv');
@@ -232,6 +232,7 @@ TBBridge.on('menu', id=>{
     case 'export_csv': return doExport('csv');
     case 'export_pbi': return doExport('pbi');
     case 'export_png': return doExport('png');
+    case 'export_od_png': return doExport('odpng');
     case 'export_gpkg': return doExport('gpkg');
     case 'export_geojson': return doExport('geojson');
     case 'open_ortho': return openWhat('ortho');

@@ -1,6 +1,6 @@
 # TrackBench headless automation
 
-Local DFS CSV analysis, offline camera heatmaps, sequential monitoring recipes,
+Local DFS CSV analysis, offline camera heatmaps and trajectory overlays, sequential monitoring recipes,
 matched before/after comparisons and a five-tool stdio MCP server. Desktop and
 Power BI do not need these dependencies.
 
@@ -102,6 +102,15 @@ measurements use `null` plus a reason, not fabricated zeroes.
 `heatmap.background` accepts a local PNG/JPEG; `title`, `legend` and annotated
 `empty` are optional. Corrupt images fail. Empty jobs produce `NO_MATCHING_DATA`
 and no PNG unless `empty: true` was requested.
+
+Use `heatmap.kind: "tracks"` for individual trajectory lines, not density heat.
+`colour`, `lineWidth` (output pixels, default 1.5) and `opacity` (0-1, default
+0.65) control the lines. Fragment/timestamp gaps and unusable coverage intervals
+are not connected. Only samples inside the selected half-open time intervals
+are drawn; isolated samples do not form a line. The source frame, background
+alignment and aspect ratio are preserved. Density-only settings (`cell`,
+`smoothing`, `intensity`) do not affect tracks; per-hour, fixed and pooled
+normalization are rejected. Returned `maximum` is `null` for tracks.
 
 Classes are explicit lists or presets:
 `active_modes = pedestrian,bicycle,e_scooter`;
@@ -254,6 +263,13 @@ crossings **1 in each**, median approach-to-entry **1.5 s**, crossing **1.25 s**
 Both source files retain cars and pedestrians.
 
 ## MCP registration
+
+For the tool-call JSON for cyclist trajectory lines over a camera background,
+see [MCP trajectory export instructions](../README.md#mcp-export-green-cyclist-tracks-over-a-video-background).
+The same `export_heatmap` tool supports `kind: "tracks"`, `"volume"` and
+`"dwell"`; the default remains `"volume"`. Backgrounds must be inside an
+approved input root. Restart/reconnect after updating the server so the MCP
+host discovers the extended schema.
 
 Create approved input/output directories first. The service canonicalizes
 symlinks/junctions and parent directories. Configure a dedicated output root,
