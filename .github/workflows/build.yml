@@ -112,8 +112,6 @@ jobs:
         if: runner.os != 'Linux'
         run: npm --prefix automation run install-browser
       - run: npm --prefix automation test
-        env:
-          TB_RENDER_DIAGNOSTICS: "1"
 
   automation-artifact:
     name: Automation archive

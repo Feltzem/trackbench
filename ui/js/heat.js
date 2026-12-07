@@ -38,10 +38,10 @@ const TBHeat = (() => {
     }
     const source=ctx.canvas.ownerDocument.createElement('canvas'),output=ctx.canvas.ownerDocument.createElement('canvas');
     source.width=image.naturalWidth;source.height=image.naturalHeight;
-    const sc=source.getContext('2d');sc.drawImage(image,0,0);
+    const sc=source.getContext('2d',{willReadFrequently:true});sc.drawImage(image,0,0);
     const pixels=sc.getImageData(0,0,source.width,source.height).data;
     output.width=ctx.canvas.width;output.height=ctx.canvas.height;
-    const oc=output.getContext('2d'),result=oc.createImageData(output.width,output.height),view=ctx.getTransform().inverse(),N=alignment.inverseH;
+    const oc=output.getContext('2d',{willReadFrequently:true}),result=oc.createImageData(output.width,output.height),view=ctx.getTransform().inverse(),N=alignment.inverseH;
     // Inverse sampling avoids triangle seams and preserves premultiplied alpha.
     for(let py=0;py<output.height;py++)for(let px=0;px<output.width;px++){
       const x=view.a*(px+0.5)+view.c*(py+0.5)+view.e,y=view.b*(px+0.5)+view.d*(py+0.5)+view.f;
@@ -60,9 +60,6 @@ const TBHeat = (() => {
       if(alpha>0){result.data[dest]=r/alpha;result.data[dest+1]=g/alpha;result.data[dest+2]=b/alpha;result.data[dest+3]=alpha;}
     }
     oc.putImageData(result,0,0);ctx.save();ctx.resetTransform();ctx.drawImage(output,0,0);ctx.restore();
-    const i=(Math.min(24,output.height-1)*output.width+Math.min(14,output.width-1))*4;
-    ctx.canvas.__tbWarpDiagnostics={source:Array.from(pixels.slice(0,4)),sample:Array.from(result.data.slice(i,i+4)),
-      output:Array.from(oc.getImageData(0,0,output.width,output.height).data.slice(i,i+4)),view:[view.a,view.b,view.c,view.d,view.e,view.f],inverse:N};
   }
   return {blur,prepare,draw,warpBackground};
 })();

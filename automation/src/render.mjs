@@ -23,9 +23,9 @@ export async function render(grid,settings,frame,background,signal,alignment){
     await page.route('**/*',route=>route.abort());
     await page.setContent('<!doctype html><meta charset="utf-8"><canvas></canvas>');
     await page.addScriptTag({content:renderer});
-    const data=await page.evaluate(async ({grid,settings,frame,width,height,background,alignment,diagnostics})=>{
+    const data=await page.evaluate(async ({grid,settings,frame,width,height,background,alignment})=>{
       const canvas=document.querySelector('canvas'); canvas.width=width; canvas.height=height;
-      const ctx=canvas.getContext('2d'), scale=Math.min(width/frame[0],height/frame[1]), ox=(width-frame[0]*scale)/2, oy=(height-frame[1]*scale)/2;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true}), scale=Math.min(width/frame[0],height/frame[1]), ox=(width-frame[0]*scale)/2, oy=(height-frame[1]*scale)/2;
       ctx.save(); ctx.translate(ox,oy); ctx.scale(scale,scale);
       ctx.beginPath(); ctx.rect(0,0,...frame); ctx.clip();
       if (background){
@@ -42,12 +42,12 @@ export async function render(grid,settings,frame,background,signal,alignment){
       const url=canvas.toDataURL('image/png');
       const image=new Image(); image.src=url; await image.decode();
       if (image.naturalWidth!==width||image.naturalHeight!==height) throw new Error('PNG dimensions differ');
-      return {base64:url.split(',')[1],maximum:prepared.maximum,diagnostics:diagnostics?{...canvas.__tbWarpDiagnostics,destination:Array.from(ctx.getImageData(14,24,1,1).data)}:undefined};
-    },{grid:{...grid,values:Array.from(grid.values)},settings,frame,width,height,background,alignment,diagnostics:process.env.TB_RENDER_DIAGNOSTICS==='1'});
+      return {base64:url.split(',')[1],maximum:prepared.maximum};
+    },{grid:{...grid,values:Array.from(grid.values)},settings,frame,width,height,background,alignment});
     if (signal?.aborted) throw new JobError('CANCELLED','Job cancelled');
     const bytes=Buffer.from(data.base64,'base64');
     if (!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||bytes.readUInt32BE(16)!==width||bytes.readUInt32BE(20)!==height) throw new JobError('PNG_VERIFY','Invalid rendered PNG');
-    return {data:bytes,width,height,maximum:data.maximum,diagnostics:data.diagnostics};
+    return {data:bytes,width,height,maximum:data.maximum};
   } finally {
     signal?.removeEventListener('abort',cancel);
     await browser.close();
