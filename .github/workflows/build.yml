@@ -95,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -112,11 +112,13 @@ jobs:
         if: runner.os != 'Linux'
         run: npm --prefix automation run install-browser
       - run: npm --prefix automation test
+        env:
+          TB_RENDER_DIAGNOSTICS: "1"
 
   automation-artifact:
     name: Automation archive
     needs: [automation, core, version]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

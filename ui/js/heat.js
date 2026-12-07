@@ -60,6 +60,9 @@ const TBHeat = (() => {
       if(alpha>0){result.data[dest]=r/alpha;result.data[dest+1]=g/alpha;result.data[dest+2]=b/alpha;result.data[dest+3]=alpha;}
     }
     oc.putImageData(result,0,0);ctx.save();ctx.resetTransform();ctx.drawImage(output,0,0);ctx.restore();
+    const i=(Math.min(24,output.height-1)*output.width+Math.min(14,output.width-1))*4;
+    ctx.canvas.__tbWarpDiagnostics={source:Array.from(pixels.slice(0,4)),sample:Array.from(result.data.slice(i,i+4)),
+      output:Array.from(oc.getImageData(0,0,output.width,output.height).data.slice(i,i+4)),view:[view.a,view.b,view.c,view.d,view.e,view.f],inverse:N};
   }
   return {blur,prepare,draw,warpBackground};
 })();
