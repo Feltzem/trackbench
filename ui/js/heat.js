@@ -38,10 +38,10 @@ const TBHeat = (() => {
     }
     const source=ctx.canvas.ownerDocument.createElement('canvas'),output=ctx.canvas.ownerDocument.createElement('canvas');
     source.width=image.naturalWidth;source.height=image.naturalHeight;
-    const sc=source.getContext('2d');sc.drawImage(image,0,0);
+    const sc=source.getContext('2d',{willReadFrequently:true});sc.drawImage(image,0,0);
     const pixels=sc.getImageData(0,0,source.width,source.height).data;
     output.width=ctx.canvas.width;output.height=ctx.canvas.height;
-    const oc=output.getContext('2d'),result=oc.createImageData(output.width,output.height),view=ctx.getTransform().inverse(),N=alignment.inverseH;
+    const oc=output.getContext('2d',{willReadFrequently:true}),result=oc.createImageData(output.width,output.height),view=ctx.getTransform().inverse(),N=alignment.inverseH;
     // Inverse sampling avoids triangle seams and preserves premultiplied alpha.
     for(let py=0;py<output.height;py++)for(let px=0;px<output.width;px++){
       const x=view.a*(px+0.5)+view.c*(py+0.5)+view.e,y=view.b*(px+0.5)+view.d*(py+0.5)+view.f;

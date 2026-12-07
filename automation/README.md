@@ -28,7 +28,9 @@ node automation\src\cli.mjs compare --recipe automation\examples\monitoring.json
 
 For a runtime-only archive installation, `npm ci --omit=dev` is sufficient.
 Linux Chromium may also require `npx playwright install --with-deps chromium`
-from `automation/`. Once dependencies/browser are installed, jobs run offline;
+from `automation/`. Linux CI is pinned to Ubuntu 24.04, which is supported by
+the pinned Playwright release; newer distribution images are not automatically
+supported. Once dependencies/browser are installed, jobs run offline;
 rendering blocks external requests. No GUI, Tauri process, network service,
 desktop state, autosave or file dialog is used.
 
@@ -192,7 +194,9 @@ Analyses retain local calibration and physical units but use canonical IDs
 and comparison geometry hashes. PNG coordinates and optional local background
 images are transformed into the declared common site frame; perspective
 backgrounds use inverse homography sampling with premultiplied-alpha bilinear
-interpolation, without mesh seams. Grid coordinates discard fitting
+interpolation, without mesh seams. Headless pixel-readback canvases request
+CPU-backed rendering for consistent cross-platform image copies.
+Grid coordinates discard fitting
 roundoff below one millionth of a pixel. Common output frames must match.
 Local geometry, mapping/project hashes, evidence and alignment residuals are
 recorded in JSON and workbook Methods/Provenance.

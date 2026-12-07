@@ -289,8 +289,10 @@ test('mapped backgrounds move into the canonical frame, including perspective al
   const affine=PNG.sync.read((await render(grid,settings,[64,64],background,undefined,{sourceFrame:[16,16],H:[[1,0,10],[0,1,20],[0,0,1]]})).data);
   const pixel=(png,x,y)=>Array.from(png.data.subarray((y*png.width+x)*4,(y*png.width+x)*4+4));
   assert.deepEqual(pixel(affine,14,24),[20,180,220,255]);assert.equal(pixel(affine,4,4)[3],0);assert.equal(pixel(affine,30,30)[3],0);
-  const perspective=PNG.sync.read((await render(grid,settings,[64,64],background,undefined,{sourceFrame:[16,16],H:[[1,0,10],[0,1,20],[0.01,0,1]]})).data);
-  assert.equal(pixel(perspective,4,4)[3],0);assert.deepEqual(pixel(perspective,14,24),[20,180,220,255]);assert.equal(pixel(perspective,30,30)[3],0);
+  for(let repeat=0;repeat<3;repeat++){
+    const perspective=PNG.sync.read((await render(grid,settings,[64,64],background,undefined,{sourceFrame:[16,16],H:[[1,0,10],[0,1,20],[0.01,0,1]]})).data);
+    assert.equal(pixel(perspective,4,4)[3],0);assert.deepEqual(pixel(perspective,14,24),[20,180,220,255]);assert.equal(pixel(perspective,30,30)[3],0);
+  }
   for(let y=0;y<16;y++)for(let x=0;x<16;x++)image.data.set([x*10,y*10,100,255],(y*16+x)*4);
   const gradient='data:image/png;base64,'+PNG.sync.write(image).toString('base64');
   const sampled=PNG.sync.read((await render(grid,settings,[64,64],gradient,undefined,{sourceFrame:[16,16],H:[[1,0,10],[0,1,20],[0.01,0,1]]})).data);

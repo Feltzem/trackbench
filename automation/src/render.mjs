@@ -25,7 +25,7 @@ export async function render(grid,settings,frame,background,signal,alignment){
     await page.addScriptTag({content:renderer});
     const data=await page.evaluate(async ({grid,settings,frame,width,height,background,alignment})=>{
       const canvas=document.querySelector('canvas'); canvas.width=width; canvas.height=height;
-      const ctx=canvas.getContext('2d'), scale=Math.min(width/frame[0],height/frame[1]), ox=(width-frame[0]*scale)/2, oy=(height-frame[1]*scale)/2;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true}), scale=Math.min(width/frame[0],height/frame[1]), ox=(width-frame[0]*scale)/2, oy=(height-frame[1]*scale)/2;
       ctx.save(); ctx.translate(ox,oy); ctx.scale(scale,scale);
       ctx.beginPath(); ctx.rect(0,0,...frame); ctx.clip();
       if (background){
