@@ -9,7 +9,7 @@ export async function render(grid,settings,frame,background,signal,alignment){
   if(alignment){
     const inverseH=TB.geo.inv3(alignment.H);
     if(!inverseH)throw new JobError('INVALID_ALIGNMENT','Background alignment must be invertible');
-    alignment={...alignment,inverseH};
+    alignment={...alignment,inverseH,frame};
   }
   if (signal?.aborted) throw new JobError('CANCELLED','Job cancelled');
   const width=settings.width??frame[0],height=settings.height??frame[1];

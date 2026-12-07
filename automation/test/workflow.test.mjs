@@ -295,8 +295,12 @@ test('mapped backgrounds move into the canonical frame, including perspective al
   }
   for(let y=0;y<16;y++)for(let x=0;x<16;x++)image.data.set([x*10,y*10,100,255],(y*16+x)*4);
   const gradient='data:image/png;base64,'+PNG.sync.write(image).toString('base64');
-  const sampled=PNG.sync.read((await render(grid,settings,[64,64],gradient,undefined,{sourceFrame:[16,16],H:[[1,0,10],[0,1,20],[0.01,0,1]]})).data);
-  assert.deepEqual(pixel(sampled,14,24),[48,53,100,255]);
+  for(let repeat=0;repeat<5;repeat++){
+    const sampled=PNG.sync.read((await render(grid,settings,[64,64],gradient,undefined,{sourceFrame:[16,16],H:[[1,0,10],[0,1,20],[0.01,0,1]]})).data);
+    assert.deepEqual(pixel(sampled,14,24),[48,53,100,255]);
+  }
+  const clipped=PNG.sync.read((await render(grid,{...settings,width:96},[64,64],background,undefined,{sourceFrame:[16,16],H:[[1,0,-10],[0,1,20],[0.01,0,1]]})).data);
+  assert.equal(pixel(clipped,14,24)[3],0);assert.deepEqual(pixel(clipped,18,24),[20,180,220,255]);
 });
 test('invalid recipes, malformed trajectories, corrupt backgrounds and in-flight cancellation fail explicitly',async t=>{
   const dir=await workspace(t),service=new Service(),file=join(dir,'monitoring.json'),recipe=JSON.parse(await readFile(file));

@@ -36,15 +36,15 @@ const TBHeat = (() => {
       const w=H[2][2];ctx.save();ctx.transform(H[0][0]/w,H[1][0]/w,H[0][1]/w,H[1][1]/w,H[0][2]/w,H[1][2]/w);
       ctx.drawImage(image,0,0,width,height);ctx.restore();return;
     }
-    const source=ctx.canvas.ownerDocument.createElement('canvas'),output=ctx.canvas.ownerDocument.createElement('canvas');
+    const source=ctx.canvas.ownerDocument.createElement('canvas');
     source.width=image.naturalWidth;source.height=image.naturalHeight;
     const sc=source.getContext('2d',{willReadFrequently:true});sc.drawImage(image,0,0);
     const pixels=sc.getImageData(0,0,source.width,source.height).data;
-    output.width=ctx.canvas.width;output.height=ctx.canvas.height;
-    const oc=output.getContext('2d',{willReadFrequently:true}),result=oc.createImageData(output.width,output.height),view=ctx.getTransform().inverse(),N=alignment.inverseH;
-    // Inverse sampling avoids triangle seams and preserves premultiplied alpha.
-    for(let py=0;py<output.height;py++)for(let px=0;px<output.width;px++){
+    const result=ctx.createImageData(ctx.canvas.width,ctx.canvas.height),view=ctx.getTransform().inverse(),N=alignment.inverseH;
+    // Sample in device coordinates and publish directly, without a cross-canvas copy.
+    for(let py=0;py<result.height;py++)for(let px=0;px<result.width;px++){
       const x=view.a*(px+0.5)+view.c*(py+0.5)+view.e,y=view.b*(px+0.5)+view.d*(py+0.5)+view.f;
+      if(!(x>=0&&y>=0&&x<alignment.frame[0]&&y<alignment.frame[1]))continue;
       const w=N[2][0]*x+N[2][1]*y+N[2][2];
       if(Math.abs(w)<1e-9)continue;
       const sx=(N[0][0]*x+N[0][1]*y+N[0][2])/w,sy=(N[1][0]*x+N[1][1]*y+N[1][2])/w;
@@ -56,10 +56,10 @@ const TBHeat = (() => {
         const weight=(dx?fx:1-fx)*(dy?fy:1-fy)*pixels[i+3];
         alpha+=weight;r+=pixels[i]*weight;g+=pixels[i+1]*weight;b+=pixels[i+2]*weight;
       }
-      const dest=(py*output.width+px)*4;
+      const dest=(py*result.width+px)*4;
       if(alpha>0){result.data[dest]=r/alpha;result.data[dest+1]=g/alpha;result.data[dest+2]=b/alpha;result.data[dest+3]=alpha;}
     }
-    oc.putImageData(result,0,0);ctx.save();ctx.resetTransform();ctx.drawImage(output,0,0);ctx.restore();
+    ctx.putImageData(result,0,0);
   }
   return {blur,prepare,draw,warpBackground};
 })();

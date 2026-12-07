@@ -195,7 +195,8 @@ and comparison geometry hashes. PNG coordinates and optional local background
 images are transformed into the declared common site frame; perspective
 backgrounds use inverse homography sampling with premultiplied-alpha bilinear
 interpolation, without mesh seams. Headless pixel-readback canvases request
-CPU-backed rendering for consistent cross-platform image copies.
+CPU-backed rendering; perspective pixels are written directly into the output
+canvas, avoiding a cross-canvas copy. Explicit frame clipping preserves letterboxing.
 Grid coordinates discard fitting
 roundoff below one millionth of a pixel. Common output frames must match.
 Local geometry, mapping/project hashes, evidence and alignment residuals are
