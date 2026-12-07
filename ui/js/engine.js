@@ -71,7 +71,7 @@ const TB = (() => {
 
   /* Parse a DataFromSky "Export trajectories to CSV" file. Mirrors trackbench-core::parse_dfs;
      both are checked against crates/trackbench-core/tests/fixtures/expected.json. */
-  function parseDFS(text, fileName){
+  function parseDFS(text, fileName, limits={}){
     if (text.charCodeAt(0)===0xFEFF) text = text.slice(1);
     const lines = text.split(/\r?\n/).filter(l=>l.trim().length);
     if (lines.length < 2) throw new Error('This file has no trajectory rows.');
@@ -87,16 +87,17 @@ const TB = (() => {
     const accUnit = unit(/Acc\.\s*\[([^\]]+)\]/i, 'pxs-2');
     const hIdx = (...names) => hTok.findIndex(t=>names.some(n=>t.toLowerCase().startsWith(n)));
     const iId=hIdx('track id'), iType=hIdx('type'), iScore=hIdx('score');
+    if(limits.strict&&(iId<0||iType<0))throw new Error('DFS Track ID and Type columns are required');
     const iColour=hIdx('colour','color'), iPlate=hIdx('licence plate','license plate');
     const iEntryGate=hIdx('entry gate'), iEntryTime=hIdx('entry time'), iExitGate=hIdx('exit gate'), iExitTime=hIdx('exit time');
     const iDist=hIdx('traveled dist','travelled dist'), iAvg=hIdx('avg. speed','avg speed','average speed');
     const world = !/px/i.test(posUnit);
     const tracks=[]; let k=0; const dts=[]; const regionNames=[];
-    let maxX=0, maxY=0;
+    let maxX=0, maxY=0, totalPoints=0;
     for (let li=1; li<lines.length; li++){
       let f = splitLine(lines[li], d).map(s=>s.trim());
       while (f.length && f[f.length-1]==='') f.pop();
-      if (f.length <= fixed) continue;
+      if (f.length <= fixed){ if(limits.strict)throw new Error('Malformed trajectory row '+li); continue; }
       if (!k){
         for (let i=fixed;i<f.length;i++){ if (f[i].startsWith('"')){ k=i-fixed+1; break; } }
         if (!k || (f.length-fixed)%k){
@@ -106,7 +107,10 @@ const TB = (() => {
         }
       }
       const n = Math.floor((f.length-fixed)/k);
+      if (limits.strict && ((f.length-fixed)%k || n<2)) throw new Error('Incomplete trajectory row '+li);
       if (n < 2) continue;
+      totalPoints+=n;
+      if (limits.maxPoints!=null && totalPoints>limits.maxPoints) throw new Error('Point limit exceeded; split the trajectory export');
       const hasImg = k>=8, keepWorld = hasImg && world;
       const t=new Float64Array(n), x=new Float32Array(n), y=new Float32Array(n), v=new Float32Array(n), acc=new Float32Array(n);
       const wx=keepWorld?new Float64Array(n):null, wy=keepWorld?new Float64Array(n):null, reg=new Uint16Array(n);
@@ -492,15 +496,27 @@ const TB = (() => {
     for (const tr of S.tracks){
       if (!okTrack(tr)) continue;
       const X=ground?tr.gx:tr.x, Y=ground?tr.gy:tr.y;
+      const breaks=new Set(tr.brk||[]);
+      const first=opt.bounded?indexAtOrAfter(tr,opt.from):0,last=opt.bounded?indexAtOrBefore(tr,opt.to):tr.n-1;
       let cur=null, tin=0, jin=0;
       const flush=(jout)=>{
         if (cur==null || (!ground && cur<0)) return;
-        const ja=Math.max(0,jin-3), jb=Math.min(tr.n-1,jout+3);
+        let ja=Math.max(0,jin-3), jb=Math.min(tr.n-1,jout+3);
+        if(opt.bounded){
+          ja=Math.max(first,ja);jb=Math.min(last,jb);
+          while(jb>=ja&&tr.t[jb]>=opt.to)jb--;
+          for(const j of breaks){if(j<jin)ja=Math.max(ja,j+1);else if(j>=jout)jb=Math.min(jb,j);}
+          if(jb<ja)return;
+        }
         const hd=Math.atan2(Y[jb]-Y[ja], X[jb]-X[ja]);
         if (!cells.has(cur)) cells.set(cur,[]);
         cells.get(cur).push({tr:tr.i, cls:tr.cls, tin, tout:tr.t[jout], jin, hd, moved: Math.hypot(X[jb]-X[ja],Y[jb]-Y[ja])});
       };
       for (let j=0;j<tr.n;j++){
+        if(opt.bounded){
+          if(breaks.has(j-1)){flush(j-1);cur=null;}
+          if(tr.t[j]<opt.from||tr.t[j]>=opt.to){flush(Math.max(0,j-1));cur=null;continue;}
+        }
         if (ground && !(Number.isFinite(X[j])&&Number.isFinite(Y[j]))){ flush(Math.max(0,j-1)); cur=null; continue; }
         const c=keyOf(X[j],Y[j]);
         if (c!==cur){ flush(Math.max(0,j-1)); cur=c; tin=tr.t[j]; jin=j; }
@@ -536,11 +552,16 @@ const TB = (() => {
     }
     return [...best.values()].sort((p,q)=>p.pet-q.pet || p.t-q.t);
   }
+  function interactionReviewKey(S,x){
+    const a=S.tracks[x.a].id,b=S.tracks[x.b].id;
+    return `inter:${encodeURIComponent(a<b?a:b)}:${encodeURIComponent(a<b?b:a)}`;
+  }
 
   /* ---------- grids ---------- */
   // Per-cell volume (objects), dwell (s) and mean speed. With ground=true and a camera, cells are
   // `cell` metres on the ground (row 0 to the south) and the grid covers where tracks go.
-  function grids(S, okTrack, cell, t0, t1, ground){
+  function grids(S, okTrack, cell, t0, t1, ground, policy='legacy'){
+    if (policy!=='legacy' && policy!=='clipped') throw new Error('Unknown grid interval policy');
     const useG=!!(ground&&S.camera);
     let x0=0, y0=0, gw=Math.ceil(S.width/cell), gh=Math.ceil(S.height/cell);
     if (useG){
@@ -555,20 +576,124 @@ const TB = (() => {
     }
     const vol=new Float32Array(gw*gh), dwell=new Float32Array(gw*gh), sp=new Float32Array(gw*gh), spn=new Float32Array(gw*gh);
     const mark=new Int32Array(gw*gh).fill(-1);
+    let contributingTracks=0, contributingSamples=0; const contributingIndexes=[];
     for (const tr of S.tracks){
       if (!okTrack(tr)) continue;
+      let contributed=false;
       const X=useG?tr.gx:tr.x, Y=useG?tr.gy:tr.y, brk=tr.brk?new Set(tr.brk):null;
       for (let j=0;j<tr.n;j++){
-        const tt=tr.t[j]; if (tt<t0||tt>t1) continue;
+        const tt=tr.t[j], next=j<tr.n-1 && !(brk&&brk.has(j)) ? tr.t[j+1] : tt;
+        const sample=tt>=t0 && (policy==='clipped'?tt<t1:tt<=t1);
+        const dt=policy==='clipped' ? Math.max(0,Math.min(next,t1)-Math.max(tt,t0)) : next-tt;
+        if (!sample && !(policy==='clipped' && dt>0)) continue;
         const cx=Math.floor((X[j]-x0)/cell), cy=Math.floor((Y[j]-y0)/cell); if (!(cx>=0&&cy>=0&&cx<gw&&cy<gh)) continue;
         const c=cy*gw+cx;
-        if (mark[c]!==tr.i){ mark[c]=tr.i; vol[c]++; }
-        const dt = j<tr.n-1 && !(brk&&brk.has(j)) ? tr.t[j+1]-tt : 0; dwell[c]+=dt;
-        if (Number.isFinite(tr.s[j])){ sp[c]+=tr.s[j]; spn[c]++; }
+        if (sample && mark[c]!==tr.i){ mark[c]=tr.i; vol[c]++; }
+        dwell[c]+=dt;
+        if (sample && tr.s && Number.isFinite(tr.s[j])){ sp[c]+=tr.s[j]; spn[c]++; }
+        contributed=true; contributingSamples++;
       }
+      if (contributed){ contributingTracks++; contributingIndexes.push(tr.i); }
     }
     for (let c=0;c<sp.length;c++) sp[c]= spn[c]? sp[c]/spn[c] : NaN;
-    return {gw, gh, cell, x0, y0, ground:useG, vol, dwell, sp, spn};
+    return {gw, gh, cell, x0, y0, ground:useG, vol, dwell, sp, spn, contributingTracks, contributingSamples, contributingIndexes};
+  }
+
+  function normaliseProj(p){
+    p=Object.assign({gates:[], regions:[], refs:[], excluded:[], qualityReview:{}, edits:[], selections:[], activeSel:null}, p||{});
+    p.camera=Object.assign({lens:{model:'none'}, lines:[], cps:[], crs:'EPSG:2193', origin:null, ortho:null}, p.camera||{});
+    return p;
+  }
+
+  function selectionMembers(S, rules, allEvents, proj, an={}){
+    const eventsByTrack=new Map();
+    for (const e of allEvents){ if (!eventsByTrack.has(e.tr)) eventsByTrack.set(e.tr,[]); eventsByTrack.get(e.tr).push(e); }
+    let quality=null, fragmentSet=null;
+    if (rules.quality&&rules.quality.length){
+      quality=qualityAnalysis(S.tracks, allEvents, proj.gates, {shortDuration:an.shortDuration??1.5, shortDistance:S.ground?(an.shortDistanceM??1.5):(an.shortDistance??30), useDist:S.ground,
+        dataStart:S.tmin, dataEnd:S.tmax, dt:S.dt, width:S.width, height:S.height});
+      fragmentSet=new Set();
+      for (const c of fragmentCandidates(S.tracks, quality, S.ground?{maxDistance:an.fragmentDistM??2,ground:true}:{})) if (c.rank===1){ fragmentSet.add(c.a); fragmentSet.add(c.b); }
+    }
+    return evalSelection(S, rules, {eventsByTrack, regions:proj.regions, quality, fragmentSet});
+  }
+
+  // Region residence follows samples, not interpolated polygon boundaries. Gaps end visits.
+  function boundedVisits(tr, region, from, to, stoppedBelow){
+    const out=[], breaks=new Set(tr.brk||[]); let visit=null;
+    const flush=()=>{ if (visit){if(!visit.stoppedKnown)visit.stopped=null;out.push(visit);visit=null;} };
+    for (let j=0;j<tr.n;j++){
+      const t=tr.t[j], inside=pip(tr.x[j],tr.y[j],region.pts);
+      if (j && breaks.has(j-1)) flush();
+      if (!inside || t>=to){ flush(); continue; }
+      const next=j<tr.n-1&&!breaks.has(j)?tr.t[j+1]:t;
+      if (next<from) continue;
+      if (!visit) visit={from:Math.max(from,t), to:Math.max(from,t), arrival:t,
+        leftCensored:j===0||t<from||(j>0&&breaks.has(j-1)), dwell:0, stopped:0,stoppedKnown:true};
+      const dt=Math.max(0,Math.min(next,to)-Math.max(t,from));
+      visit.to=Math.min(to,Math.max(visit.to,next)); visit.dwell+=dt;
+      if (tr.s && Number.isFinite(tr.s[j]) && tr.s[j]<stoppedBelow) visit.stopped+=dt;
+      if(dt>0&&(!tr.s||!Number.isFinite(tr.s[j])))visit.stoppedKnown=false;
+      if (breaks.has(j)) flush();
+    }
+    flush(); return out;
+  }
+
+  // A stage is a directional gate; unmatched events remain visible rather than inferred.
+  function crossingEpisodes(S, config, proj, okTrack, from, to){
+    const approach=proj.regions.find(r=>r.id===config.approachRegion);
+    const stages=[config.entry,...(config.stages||[]),config.exit];
+    const gates=stages.map(s=>proj.gates.find(g=>g.id===s.gate));
+    const threshold=config.stoppedBelow;
+    if (!approach || gates.some(g=>!g)) throw new Error('Crossing references a missing region/gate');
+    if (threshold.unit!==S.speedLabel) throw new Error('Stopped-speed threshold must use '+S.speedLabel);
+    const out=[];
+    for (const tr of S.tracks){
+      if (!okTrack(tr)||!config.classes.includes(tr.cls)) continue;
+      const visits=boundedVisits(tr,approach,from,to,threshold.value);
+      const events=gates.flatMap(g=>crossTrack(tr,g)).sort((a,b)=>a.t-b.t);
+      const breaks=new Set(tr.brk||[]); let current=null, lastEnd=-Infinity;
+      const emit=(reason)=>{
+        if (!current) return;
+        if (!reason&&current.fragmentBeforeEntry) reason='fragment_gap';
+        current.status=reason||'complete'; current.reasons=reason?[reason]:[];
+        if (current.leftCensored) { current.status=reason||'left_censored'; current.reasons.push('left_censored'); }
+        if (current.arrival==null && !current.leftCensored){ current.status='ambiguous'; current.reasons.push('missing_approach'); }
+        current.crossingSeconds=current.exit==null?null:current.exit-current.entry;
+        current.waitSeconds=current.arrival==null?null:current.entry-current.arrival;
+        out.push(current); lastEnd=current.exit??current.entry; current=null;
+      };
+      for (const e of events){
+        if (e.t<from||e.t>=to) continue;
+        if (current && [...breaks].some(j=>tr.t[j]>=current.entry&&tr.t[j+1]<=e.t)) emit('fragment_gap');
+        const match=(s)=>e.g===s.gate&&e.dir===s.dir;
+        if (!current){
+          if (!match(stages[0])) {
+            const censored=events.some(x=>x.t<from&&x.g===config.entry.gate&&x.dir===config.entry.dir);
+            const status=censored?'left_censored':'wrong_order';
+            out.push({trackId:tr.id,cls:tr.cls,crossing:config.id,entry:null,exit:null,status,reasons:[status],stageTimes:[]}); continue;
+          }
+          const v=visits.filter(v=>v.arrival>lastEnd&&v.arrival<=e.t).at(-1);
+          const waitVisits=v?boundedVisits(tr,approach,v.arrival,e.t,threshold.value):[];
+          current={trackId:tr.id,cls:tr.cls,crossing:config.id,direction:config.direction??config.entry.dir,
+            entry:e.t,exit:null,arrival:v&&!v.leftCensored?v.arrival:null,leftCensored:!!v?.leftCensored,
+            fragmentBeforeEntry:!!v&&[...breaks].some(j=>tr.t[j]>=v.arrival&&tr.t[j+1]<=e.t),
+            stoppedSeconds:v&&!v.leftCensored&&waitVisits.every(v=>v.stopped!=null)?waitVisits.reduce((n,v)=>n+v.stopped,0):null,stageTimes:[e.t]};
+        } else {
+          const k=current.stageTimes.length;
+          if (!match(stages[k])) { emit('wrong_order'); continue; }
+          current.stageTimes.push(e.t);
+          if (current.stageTimes.length===stages.length){
+            current.exit=e.t;
+            current.stageDurations=current.stageTimes.slice(1).map((t,i)=>t-current.stageTimes[i]);
+            current.refugeDwell=config.refugeRegion?boundedVisits(tr,proj.regions.find(r=>r.id===config.refugeRegion),current.entry,e.t,threshold.value).reduce((n,v)=>n+v.dwell,0):null;
+            emit();
+          }
+        }
+      }
+      if (current) emit([...breaks].some(j=>tr.t[j]>=current.entry)?'fragment_gap':'right_censored');
+    }
+    return out;
   }
 
   /* ---------- corrections ---------- */
@@ -713,7 +838,7 @@ const TB = (() => {
     };
   }
 
-  return {CLASS_ORDER, CLASS_LABEL, CLASS_COLOUR, normClass, classLabel, parseDFS, finalise, parseStartFromName, dayNumber, dayIso, mergeDays, applyCalibration, makeScale,
+  return {interactionReviewKey, normaliseProj, selectionMembers, boundedVisits, crossingEpisodes, CLASS_ORDER, CLASS_LABEL, CLASS_COLOUR, normClass, classLabel, parseDFS, finalise, parseStartFromName, dayNumber, dayIso, mergeDays, applyCalibration, makeScale,
     indexAtOrAfter, indexAtOrBefore, positionAt, makeTrackFilter, decodeTracks, packSurvey, unpackSurvey, createOps, applyEdits, evalSelection, geo:G,
     crossTrack, computeCrossings, uniqueFirst, gateRobustness, clockSec, fmtClock, binEvents, peakHour, routes, qualityAnalysis, fragmentCandidates, pip, regionStats, interactions, grids, quantile, mean};
 })();

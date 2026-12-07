@@ -144,7 +144,7 @@ function qualityBreakdowns(){
 // Distance thresholds are part of the key, so a review applies to the flag as it was raised.
 function qualityReviewKey(q){ return `track:${encodeURIComponent(q.id)}:${q.category}:${q.shortReason||'none'}:${st.an.shortDuration}:${st.S.ground?st.an.shortDistanceM+'m':st.an.shortDistance}`; }
 function fragmentReviewKey(c){ return `fragment:${encodeURIComponent(st.S.tracks[c.a].id)}:${encodeURIComponent(st.S.tracks[c.b].id)}`; }
-function interactionReviewKey(x){ const a=st.S.tracks[x.a].id, b=st.S.tracks[x.b].id; return `inter:${encodeURIComponent(a<b?a:b)}:${encodeURIComponent(a<b?b:a)}`; }
+function interactionReviewKey(x){ return TB.interactionReviewKey(st.S,x); }
 function trackReviewKey(t){ return `trackNote:${encodeURIComponent(t.id)}`; }
 
 // Review records: {status, note, by, at}. Older projects stored the strings 'reviewed' and

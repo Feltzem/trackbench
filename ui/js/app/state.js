@@ -80,9 +80,7 @@ function snapshot(){ st.history.push(JSON.stringify(st.proj)); if (st.history.le
 function undo(){ const s=st.history.pop(); if (!s) { toast('Nothing to undo'); return; } st.proj=normaliseProj(JSON.parse(s)); st.sel=null; projChanged(true); }
 // Fill in project fields that older project files and autosaves lack.
 function normaliseProj(p){
-  p=Object.assign({gates:[], regions:[], refs:[], excluded:[], qualityReview:{}, edits:[], selections:[], activeSel:null}, p||{});
-  p.camera=Object.assign({lens:{model:'none'}, lines:[], cps:[], crs:'EPSG:2193', origin:null, ortho:null}, p.camera||{});
-  return p;
+  return TB.normaliseProj(p);
 }
 
 /* ---------- corrections and calibration ---------- */
@@ -221,14 +219,7 @@ function queueRobustness(){
 }
 // Members of a saved selection. Quality flags use every track, independent of the time window.
 function selectionMembers(S, rules, allEvents){
-  const eventsByTrack=new Map(); for (const e of allEvents){ if (!eventsByTrack.has(e.tr)) eventsByTrack.set(e.tr,[]); eventsByTrack.get(e.tr).push(e); }
-  let quality=null, fragmentSet=null;
-  if (rules.quality&&rules.quality.length){
-    quality=TB.qualityAnalysis(S.tracks, allEvents, st.proj.gates, {shortDuration:st.an.shortDuration, shortDistance:S.ground?st.an.shortDistanceM:st.an.shortDistance, useDist:S.ground,
-      dataStart:S.tmin, dataEnd:S.tmax, dt:S.dt, width:S.width, height:S.height});
-    fragmentSet=new Set(); for (const c of TB.fragmentCandidates(S.tracks, quality, S.ground?{maxDistance:st.an.fragmentDistM,ground:true}:{})) if (c.rank===1){ fragmentSet.add(c.a); fragmentSet.add(c.b); }
-  }
-  return TB.evalSelection(S, rules, {eventsByTrack, regions:st.proj.regions, quality, fragmentSet});
+  return TB.selectionMembers(S, rules, allEvents, st.proj, st.an);
 }
 function getGrid(){
   const mapMode=st.viewMode==='map'&&st.S.camera;

@@ -1,3 +1,32 @@
+## What's new in 0.4.0
+
+- **Headless CLI and MCP.** Offline CSV heatmaps, structured JSON/CSV/XLSX reports and five local Copilot tools, without opening the desktop app.
+- **Monitoring recipes.** Reusable site geometry, source-specific corrections, class/gate-aware coverage, crossing episodes, quality and provenance.
+- **Before/after comparison.** Explicit matched periods, exposure-weighted rates, pooled distributions and common-scale PNGs. Reviewed changed-camera mappings preserve canonical gate/region definitions.
+- **Interruptible analysis.** Bounded CPU child processes and owned browser cleanup support cancellation and timeouts.
+- **CSV-only scope.** Raw `.tlgx` decoding/import is excluded; export trajectory CSV from DFS Viewer first.
+
+**Automation:** download `TrackBench-Automation-v0.4.0.zip` and extract the **whole**
+archive. Install Node 22.12+; from the extracted root run:
+
+```powershell
+npm --prefix automation ci --omit=dev
+npm --prefix automation run install-browser
+node automation\src\cli.mjs compare --recipe automation\examples\monitoring.json
+```
+
+The synthetic example writes reports, PNGs and a workbook under
+`automation/examples/outputs`. Expected car entry rates: **1 before, 2 after**;
+pedestrian crossings: **1 each**, observed wait median **1.5 seconds**.
+Linux Chromium may require `npx playwright install --with-deps chromium` from
+the automation folder. Install dependencies/browser once; analysis then runs
+offline. See [the automation guide](https://github.com/Feltzem/trackbench/blob/v0.4.0/automation/README.md)
+for jobs, geometry mappings, limits and approved-root MCP registration.
+
+Desktop and Power BI retain their existing workflows. The Power BI package
+version advances to `1.0.0.4` to avoid downgrading its existing four-part version;
+its downloadable release asset is labeled v0.4.0.
+
 ## What's new in 0.3.2
 
 - **Day chips.** The first button in the Days row switches between All and None. Switching off the last day now leaves no days selected.
@@ -24,6 +53,7 @@
 | `TrackBench_<version>_x64-setup.exe` | Windows installer |
 | `TrackBench_<version>_x64_en-US.msi` | Windows installer for managed deployment |
 | `TrackBench-PowerBI-v<version>.pbiviz` | Power BI custom visual |
+| `TrackBench-Automation-v<version>.zip` | Node CLI and local MCP server |
 
 **macOS:** the app is not notarised. The first time, right-click TrackBench in Applications and choose **Open**.
 **Windows:** the installer is unsigned. SmartScreen shows **More info › Run anyway**.

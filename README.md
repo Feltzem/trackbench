@@ -52,7 +52,7 @@ in [`.vscode/launch.json`](.vscode/launch.json).
 
 ## Getting data out of DFS
 
-The `.tlgx` file is encrypted, and TrackBench does not read it. Export from DFS Viewer instead:
+TrackBench does not read `.tlgx` files. Export from DFS Viewer instead:
 
 1. **Analysis › Export Trajectories to CSV**
 2. All object types, whole video, image coordinates in pixels
@@ -61,6 +61,22 @@ The `.tlgx` file is encrypted, and TrackBench does not read it. Export from DFS 
 A clean still from the survey video (1920×1080) works as the background frame. Use **File › Open Background Frame**.
 
 For ground calibration, an orthophoto in NZTM2000 with a world file (`.jgw`, `.pgw` or `.tfw`) lets you pick control points on a map. Export one from QGIS over the LINZ aerial basemap, or download JPEG or PNG imagery with a world file from the LINZ Data Service. Use **File › Open Orthophoto**.
+
+## Headless automation
+
+The optional [`automation/`](automation/README.md) package provides a Node CLI
+and local stdio MCP server for offline CSV heatmaps, sequential recipes,
+structured JSON/CSV/XLSX, matched before/after comparisons, crossing episodes
+and quality/provenance reports. It reuses the desktop analysis and heat renderer
+without opening the application. See its installation guide and
+[runnable synthetic recipe](automation/examples/monitoring.json).
+
+Download the automation ZIP from the release, extract the whole archive, install
+its Node dependencies and pinned Chromium, then run the CLI or register its MCP
+server with dedicated input/output roots. v0.4 also supports reviewed
+changed-camera geometry mappings, class/gate-aware coverage and interruptible
+CPU analysis. Raw `.tlgx` decoding/import is explicitly out of scope; export CSV
+from DFS Viewer first.
 
 ## Layout
 

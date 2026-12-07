@@ -122,17 +122,10 @@ function renderLayers(c, W, H, v, dpr, opts={}){
     for (let i=0;i<vals.length;i++){ const col=colourFn(vals[i], i); if (!col) continue; id.data[i*4]=col[0]; id.data[i*4+1]=col[1]; id.data[i*4+2]=col[2]; id.data[i*4+3]=col[3]; }
     tg.putImageData(id,0,0); g.imageSmoothingEnabled=true; g.drawImage(tmp,G.x0||0,G.y0||0,G.gw*G.cell,G.gh*G.cell);
   };
-  const blur=(src,gw,gh,r)=>{ if (r<=0) return src; let a=Float32Array.from(src), b=new Float32Array(src.length);
-    for (let pass=0;pass<2;pass++){
-      for (let y=0;y<gh;y++){ let acc=0; for (let x=-r;x<gw+r;x++){ const xa=x+r, xr=x-r-1; if (xa<gw&&xa>=0) acc+=a[y*gw+xa]; if (xr>=0&&xr<gw) acc-=a[y*gw+xr]; if (x>=0&&x<gw) b[y*gw+x]=acc/(2*r+1); } }
-      for (let x=0;x<gw;x++){ let acc=0; for (let y=-r;y<gh+r;y++){ const ya=y+r, yr=y-r-1; if (ya<gh&&ya>=0) acc+=b[ya*gw+x]; if (yr>=0&&yr<gh) acc-=b[yr*gw+x]; if (y>=0&&y<gh) a[y*gw+x]=acc/(2*r+1); } }
-    } return a; };
+  const blur=TBHeat.blur;
   const heat = (src) => {
-    const G=getGrid(); const B=blur(src,G.gw,G.gh,st.style.heatRadius);
-    const sorted=Array.from(B).filter(x=>x>0).sort((a,b)=>a-b); const vmax=TB.quantile(sorted,0.995)||1;
-    const base=hexToRgb(st.style.heatColour); const gain=st.style.heatGain;
-    drawGrid(B, (val)=>{ if (val<=vmax*0.004) return null; let a=Math.min(1, Math.pow(val/vmax,0.55)*gain); const w=Math.pow(a,3)*0.55;
-      return [base[0]+(255-base[0])*w, base[1]+(255-base[1])*w, base[2]+(255-base[2])*w, Math.round(Math.min(0.92,0.12+a*0.85)*255)]; });
+    const G=getGrid(), prepared=TBHeat.prepare(src,G.gw,G.gh,{smoothing:st.style.heatRadius,colour:st.style.heatColour,intensity:st.style.heatGain});
+    TBHeat.draw(g,G,prepared);
   };
   if (st.layers.heat) heat(getGrid().vol);
   if (st.layers.dwell) heat(getGrid().dwell);

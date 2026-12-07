@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "recipeId": "synthetic",
+  "site": {"id":"demo","project":"site.trackbench.json"},
+  "surveys": [
+    {"id":"before","input":"before.csv","stage":"before","matchGroup":"weekday-am","survey":{"date":"2026-10-20","start":"07:00:00"},"coverage":{"recorded":[[0,3600]],"unusable":[]}},
+    {"id":"after","input":"after.csv","stage":"after","matchGroup":"weekday-am","survey":{"date":"2026-10-27","start":"07:00:00"},"coverage":{"recorded":[[0,3600]],"unusable":[]}}
+  ],
+  "periods": [{"id":"am","from":"07:00:00","to":"08:00:00"}],
+  "classes": ["pedestrian","car"],
+  "metrics": ["counts","movements","od","speeds","crossings","quality"],
+  "crossings": [
+    {"id":"walk","approachRegion":"waiting","entry":{"gate":"entry","dir":1},"exit":{"gate":"exit","dir":1},"classes":["pedestrian"],"stoppedBelow":{"value":5,"unit":"kpx/h"}}
+  ],
+  "comparison": {"beforeStage":"before","afterStage":"after","coveragePolicy":"matched-valid-intervals"},
+  "outputs": {"directory":"outputs","formats":["json","csv","xlsx","png"],"heatmap":{"kind":"volume","normalization":"pooled","perObservedHour":true,"width":320,"height":180,"smoothing":0}}
+}

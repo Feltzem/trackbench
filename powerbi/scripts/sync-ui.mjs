@@ -25,14 +25,17 @@ writeFileSync(join(gen, "engine.ts"), header + 'import { TBGeo } from "./geo";\n
 const xlsx = read("js/xlsx.js").replace(/if \(typeof module!=='undefined'\) module\.exports=XLSXW;/, "");
 writeFileSync(join(gen, "xlsx.ts"), header + xlsx + "\nexport { XLSXW };\n");
 
+const heat = read("js/heat.js").replace(/if \(typeof module!=='undefined'\) module\.exports=TBHeat;/, "");
+writeFileSync(join(gen, "heat.ts"), header + heat + "\nexport { TBHeat };\n");
+
 // The runner and app modules, in index.html order, become one function body. The visual
 // supplies TBBridge, so bridge.js is left out; engine.js and xlsx.js are imported above.
-const shared = new Set(["js/geo.js", "js/engine.js", "js/xlsx.js", "js/bridge.js"]);
+const shared = new Set(["js/geo.js", "js/engine.js", "js/heat.js", "js/xlsx.js", "js/bridge.js"]);
 const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]).filter(p => !shared.has(p));
 if (!scripts.includes("js/runner.js") || !scripts.includes("js/app/main.js")) throw new Error("index.html script list not recognised: " + scripts.join(", "));
 const app = scripts.map(p => "// ---- " + p + " ----\n" + read(p)).join("\n");
 writeFileSync(join(gen, "app.ts"),
-  header + 'import { TB } from "./engine";\nimport { XLSXW } from "./xlsx";\n' +
+  header + 'import { TB } from "./engine";\nimport { TBHeat } from "./heat";\nimport { XLSXW } from "./xlsx";\n' +
   "export function bootApp(): void {\n" + app + "\n}\n");
 
 const pbiCss = `

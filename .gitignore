@@ -6,5 +6,9 @@
 .DS_Store
 Thumbs.db
 /dist
-/docs/plans
+/docs/plans/*
+!/docs/plans/v0.4-headless-mcp.md
 .trackbench-src.tgz
+/automation/node_modules/
+/automation/dist/
+/automation/examples/outputs/

@@ -88,16 +88,48 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.paths }}
           if-no-files-found: error
-      - name: Attach to release
-        if: needs.version.outputs.release == 'true'
-        uses: softprops/action-gh-release@v2
+
+  automation:
+    name: Headless CSV (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          tag_name: v${{ needs.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          name: TrackBench v${{ needs.version.outputs.version }}
-          body_path: .github/release-notes.md
-          draft: false
-          files: ${{ matrix.paths }}
+          node-version: 24
+          cache: npm
+          cache-dependency-path: automation/package-lock.json
+      - run: npm --prefix automation ci --no-audit --no-fund
+      - name: Install Chromium and Linux dependencies
+        if: runner.os == 'Linux'
+        working-directory: automation
+        run: npx playwright install --with-deps chromium
+      - name: Install Chromium
+        if: runner.os != 'Linux'
+        run: npm --prefix automation run install-browser
+      - run: npm --prefix automation test
+
+  automation-artifact:
+    name: Automation archive
+    needs: [automation, core, version]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm --prefix automation ci --no-audit --no-fund
+      - run: npm --prefix automation run archive
+      - run: npm --prefix automation run verify-archive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrackBench-Automation
+          path: automation/dist/TrackBench-Automation-*.zip
+          if-no-files-found: error
 
   powerbi:
     name: Power BI visual
@@ -122,13 +154,29 @@ jobs:
           name: TrackBench-PowerBI
           path: powerbi/dist/TrackBench-PowerBI-*.pbiviz
           if-no-files-found: error
-      - name: Attach to release
-        if: needs.version.outputs.release == 'true'
-        uses: softprops/action-gh-release@v2
+
+  release:
+    name: Publish coordinated release
+    needs: [version, core, desktop, powerbi, automation, automation-artifact]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: TrackBench v${{ needs.version.outputs.version }}
           body_path: .github/release-notes.md
           draft: false
-          files: powerbi/dist/TrackBench-PowerBI-*.pbiviz
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/**/*.dmg
+            release-assets/**/*.msi
+            release-assets/**/*.exe
+            release-assets/**/*.pbiviz
+            release-assets/**/*.zip

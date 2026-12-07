@@ -1,0 +1,15 @@
+{
+  "app": "TrackBench",
+  "version": 1,
+  "survey": {},
+  "proj": {
+    "gates": [
+      {"id":"entry","name":"West entry","ax":4,"ay":2,"bx":4,"by":-2,"roleA":"entry","roleB":"exit"},
+      {"id":"exit","name":"East exit","ax":8,"ay":2,"bx":8,"by":-2,"roleA":"exit","roleB":"entry"}
+    ],
+    "regions": [{"id":"waiting","name":"West approach","pts":[[0,-2],[4,-2],[4,2],[0,2]]}],
+    "refs": [],
+    "excluded": [],
+    "edits": []
+  }
+}
